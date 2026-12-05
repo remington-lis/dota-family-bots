@@ -152,9 +152,50 @@ local function report(bot)
 	print('[COACH] ' .. JSON.encode(s))
 end
 
+-- The in-bot coach (coach_brain.lua): its plan is the team's dials whenever no
+-- coach file sets them (the file still wins, so a laptop can override live).
+local Brain = nil
+do local ok, m = pcall(require, GetScriptDirectory() .. '/FuncLib/coach_brain'); if ok then Brain = m end end
+local lastPlan = -1000
+CoachLink.brainPlan = nil
+
+-- Bots on a team with humans say what they are doing when they switch to
+-- something worth knowing (at most every 25 s each).
+local SAY = nil
+local function callouts(b)
+	if not b:IsAlive() or DotaTime() <= 0 then return end
+	local human = false
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then human = true end end
+	if not human then return end
+	if SAY == nil then
+		SAY = {}
+		local function add(k, txt) if k ~= nil then SAY[k] = txt end end
+		add(BOT_MODE_PUSH_TOWER_TOP, 'pushing top'); add(BOT_MODE_PUSH_TOWER_MID, 'pushing mid'); add(BOT_MODE_PUSH_TOWER_BOT, 'pushing bot')
+		add(BOT_MODE_DEFEND_TOWER_TOP, 'defending top'); add(BOT_MODE_DEFEND_TOWER_MID, 'defending mid'); add(BOT_MODE_DEFEND_TOWER_BOT, 'defending bot')
+		add(BOT_MODE_TEAM_ROAM, 'joining the fight'); add(BOT_MODE_ROAM, 'going for a gank'); add(BOT_MODE_ROSHAN, 'going Roshan')
+		add(BOT_MODE_RETREAT, 'backing off')
+	end
+	local mode = b:GetActiveMode()
+	local text = SAY[mode]
+	local now = DotaTime()
+	if text ~= nil and mode ~= b.__chatMode and now - (b.__chatAt or -100) > 25 then
+		b.__chatMode, b.__chatAt = mode, now
+		if mode == BOT_MODE_RETREAT then text = text .. ' (' .. math.floor(100 * b:GetHealth() / math.max(1, b:GetMaxHealth())) .. '% hp)' end
+		pcall(function() b:ActionImmediate_Chat(text, false) end)
+	elseif mode ~= b.__chatMode and text == nil then
+		b.__chatMode = mode
+	end
+end
+
 function CoachLink.Tick(bot)
 	if bot == nil or not bot:IsBot() then return end
 	local now = DotaTime()
+	if Brain ~= nil and now - lastPlan >= 5 then
+		lastPlan = now
+		local ok, plan = pcall(Brain.Plan)
+		if ok and type(plan) == 'table' then CoachLink.brainPlan = plan end
+	end
+	pcall(callouts, bot)
 	if now - lastRead >= READ_EVERY then
 		lastRead = now
 		readDials(bot)
@@ -167,9 +208,10 @@ end
 
 -- Read a dial: hero setting first, then team setting, then the default.
 function CoachLink.Dial(name, default)
-	local h, t = CoachLink.heroDials, CoachLink.teamDials
+	local h, t, p = CoachLink.heroDials, CoachLink.teamDials, CoachLink.brainPlan
 	if h ~= nil and h[name] ~= nil then return h[name] end
 	if t ~= nil and t[name] ~= nil then return t[name] end
+	if p ~= nil and p[name] ~= nil then return p[name] end
 	return default
 end
 

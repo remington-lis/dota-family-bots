@@ -14,6 +14,7 @@ do
 	local function announce(bot, c)
 		if c == nil or c.id == lastCall then return end
 		lastCall = c.id
+		if c.src ~= 'ping' and c.src ~= 'chat' and LT ~= nil and LT.IsReporter ~= nil and not LT.IsReporter(bot) then return end -- one voice for coach advice
 		if c.src == 'chat' then __LT_SAID = __LT_SAID or {}; if __LT_SAID[c.id] then return end; __LT_SAID[c.id] = true end
 		if not hasHuman() then return end
 		local text = (c.src == 'ping') and 'on my way' or (c.say or 'group up')

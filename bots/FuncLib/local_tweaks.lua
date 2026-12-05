@@ -1143,6 +1143,15 @@ end
 
 -- Which bot is allowed to press the glyph: the first bot on the team. The original script
 -- only let bots glyph on an all-bot team, so on a team with humans nobody ever did.
+-- The bot that speaks for the team (coach advice, calls): the first bot on the team.
+function T.IsReporter(b)
+	for i = 1, 5 do
+		local m = GetTeamMember(i)
+		if m ~= nil and not m:IsNull() and m:IsBot() then return m == b end
+	end
+	return false
+end
+
 function T.IsGlyphBot(b)
 	for i = 1, 5 do
 		local m = GetTeamMember(i)

@@ -1,0 +1,3 @@
+local a=require(GetScriptDirectory()..'/FuncLib/systems/defend')local b=GetBot()function GetDesire()if ShouldSkipBotThink(b)then return 0 end;return a.GetDefendDesire(b,LANE_TOP)end;if SafeCall then local c=GetDesire;local d=Think;if c then GetDesire=SafeCall(c,0,'DEFEND_TOWER_TOP_GetDesire')end;if d then Think=SafeCall(d,nil,'DEFEND_TOWER_TOP_Think')end end
+-- Local tweak (2026-11-26): nudge only, see FuncLib/local_tweaks.lua
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=GetDesire;function GetDesire()local d=orig();local ok,v=pcall(LT.LaneBias,GetBot(),LANE_TOP,d,false);if ok and v~=nil then d=v end;ok,v=pcall(LT.DefendOutnumbered,GetBot(),d);if ok and v~=nil then d=v end;return d end end

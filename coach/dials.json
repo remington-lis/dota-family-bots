@@ -1,0 +1,71 @@
+{
+    "_help":  {
+                  "how":  "Edit and save while a game runs; bots pick it up in about 5 seconds. Remove a setting to return it to default. \u0027team\u0027 applies to every bot on that team; \u0027heroes\u0027 overrides one hero (use short names like witch_doctor).",
+                  "follow_humans":  "default 1.0. How strongly bots join lanes where 2+ humans are grouped. 0 = off, 2 = strong.",
+                  "follow_reach":  "default 9000. Bots farther than this from the humans ignore the pull (map is about 16000 across).",
+                  "farm":  "default 1.0. Appetite for farming. 0.5 = half as keen, 1.5 = greedier.",
+                  "farm_when_humans_fight":  "default 0.7. Farming appetite while humans are grouped near enemies. Lower = more likely to come help.",
+                  "push":  "default 1.0. Overall appetite for pushing towers.",
+                  "focus_lane":  "default none. \u0027top\u0027, \u0027mid\u0027 or \u0027bot\u0027: extra pull toward pushing that lane. As a hero setting use \u0027lane\u0027.",
+                  "focus_strength":  "default 0.15. Size of that extra pull.",
+                  "press_advantage":  "default 1.0. How hard bots push after 2+ enemies die. 0 = off.",
+                  "defend_outnumbered":  "default 0.5. Defend appetite when outnumbered by 2+. 1 = old behavior, 0.2 = give up fast.",
+                  "aggression":  "default 0. From -1 (retreat early) to +1 (stay in fights longer).",
+                  "gank":  "default 1.0. Appetite for roaming to gank.",
+                  "glyph_min_heroes":  "default 2. Enemy heroes needed on a tower before Glyph.",
+                  "stand_in":  "default none. Team setting, a list like [\"sven\"]: teammates treat those bots as human players (for testing follow-the-humans without people playing).",
+                  "skill":  "default = the lobby difficulty for that team. \u0027easy\u0027, \u0027medium\u0027, \u0027hard\u0027 or \u0027unfair\u0027 picks a skill preset (decisions only, never gold/XP/stats). Individual dials still override the preset.",
+                  "follow_min_humans":  "default 2. How many humans must be together before bots follow them. 1 = follow a single human.",
+                  "positions":  "Set before or during hero picking: {\u0027radiant\u0027: {\u0027snapfire\u0027: 2, \u0027shadow_demon\u0027: 5}, \u0027dire\u0027: {...}}. Lanes follow from it before the horn."
+              },
+    "both":  {
+                 "team":  {
+
+                          },
+                 "heroes":  {
+
+                            }
+             },
+    "radiant":  {
+                    "team":  {
+                                 "skill":  "unfair",
+                                 "aggression":  -0.2,
+                                 "gank":  0.8,
+                                 "press_advantage":  1.6,
+                                 "push":  0.7,
+                                 "defend_outnumbered":  0.4,
+                                 "follow_humans":  1.3,
+                                 "farm":  0.8
+                             },
+                    "heroes":  {
+
+                               }
+                },
+    "dire":  {
+                 "team":  {
+                              "skill":  "unfair",
+                              "aggression":  -0.5,
+                              "gank":  1.0,
+                              "press_advantage":  0.4,
+                              "push":  1.0,
+                              "defend_outnumbered":  0.4,
+                              "follow_humans":  1.2,
+                              "follow_reach":  8000,
+                              "farm_when_humans_fight":  0.5,
+                              "call_strength":  0.45,
+                              "ping_call_secs":  15,
+                              "farm":  0.8
+                          },
+                 "heroes":  {
+
+                            }
+             },
+    "positions":  {
+                      "dire":  {
+
+                               },
+                      "radiant":  {
+
+                                  }
+                  }
+}

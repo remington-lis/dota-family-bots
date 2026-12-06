@@ -1502,4 +1502,45 @@ function T.AdvantageBias(bot, lane, desire)
 	return math.min(desire + bonus * 0.3, 0.9)
 end
 
+-- A/B test (practice games only): when test_mode sets ab_team, every behavior rule
+-- above is switched off for the OTHER team, which then plays as the plain bot pack.
+-- Win rate across many games (sides swapped) tells whether our rules make bots stronger.
+do
+	local ab = TEST and TEST.ab_team
+	if ab ~= nil then
+		local on = (GetTeam() == ab)
+		print('[COACH] {"ab":' .. tostring(GetTeam()) .. ',"rules":"' .. (on and 'ours' or 'plain') .. '"}')
+		-- ablation: ab_off = { 'fight', 'macro', 'lane' } switches groups off on OUR team too
+		local off = {}
+		for _, g in ipairs(TEST.ab_off or {}) do off[g] = true end
+		local groups = {
+			fight = { 'SiegeRetreat', 'RetreatDial', 'FightRetreat', 'FightAttack', 'DefendOutnumbered', 'FarmDuringFight' },
+			macro = { 'GankDial', 'FarmBias', 'RuneGate', 'RoshanGate', 'WardGate', 'PushDials', 'AdvantageBias', 'Sticky', 'CallDesire', 'RegroupDesire', 'ChaseDesire' },
+			lane = { 'LaneBias', 'AutoLane', 'LaneBuddyDesire', 'DeferLastHit' } }
+		local neutral = {}
+		local pass2 = function(bot, d) return d end
+		for _, k in ipairs({ 'SiegeRetreat', 'RetreatDial', 'GankDial', 'FarmBias', 'FightRetreat', 'FightAttack',
+			'DefendOutnumbered', 'RuneGate', 'RoshanGate', 'WardGate', 'FarmDuringFight' }) do neutral[k] = pass2 end
+		neutral.Sticky = function(bot, mode, d) return d end
+		for _, k in ipairs({ 'LaneBias', 'PushDials', 'AdvantageBias' }) do neutral[k] = function(bot, lane, d) return d end end
+		for _, k in ipairs({ 'FollowDesire', 'CallDesire', 'ChaseDesire', 'LaneBuddyDesire', 'RegroupDesire' }) do neutral[k] = function() return 0, nil end end
+		neutral.DeferLastHit = function() return false end
+		for _, k in ipairs({ 'AutoLane', 'CounterItems', 'WardDuty', 'StandInAct', 'AskLanes' }) do neutral[k] = function() end end
+		if on then
+			for g, _ in pairs(off) do for _, k in ipairs(groups[g] or {}) do T[k] = neutral[k] end end
+			if next(off) ~= nil then print('[COACH] {"ab_off":"' .. table.concat(TEST.ab_off, ',') .. '"}') end
+		end
+		if not on then
+			for _, k in ipairs({ 'SiegeRetreat', 'RetreatDial', 'GankDial', 'FarmBias', 'FightRetreat', 'FightAttack',
+				'DefendOutnumbered', 'RuneGate', 'RoshanGate', 'WardGate', 'FarmDuringFight' }) do T[k] = pass2 end
+			T.Sticky = function(bot, mode, d) return d end
+			for _, k in ipairs({ 'LaneBias', 'PushDials', 'AdvantageBias' }) do T[k] = function(bot, lane, d) return d end end
+			for _, k in ipairs({ 'FollowDesire', 'CallDesire', 'ChaseDesire', 'LaneBuddyDesire', 'RegroupDesire' }) do
+				T[k] = function() return 0, nil end end
+			T.DeferLastHit = function() return false end
+			for _, k in ipairs({ 'AutoLane', 'CounterItems', 'WardDuty', 'StandInAct', 'AskLanes' }) do T[k] = function() end end
+		end
+	end
+end
+
 return T

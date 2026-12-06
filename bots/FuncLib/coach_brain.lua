@@ -200,6 +200,7 @@ function Brain.Plan()
 	local enemiesAlive = 0
 	for _, e in ipairs(enemies) do if e.a then enemiesAlive = enemiesAlive + 1 end end
 	local edge = #alive - enemiesAlive
+	if t < 60 then edge = 0 end -- before the horn enemy heroes are not spawned yet and read as dead
 	if human then
 		plan.follow_humans, plan.follow_reach, plan.farm_when_humans_fight, plan.press_advantage = 1.2, 8000, 0.5, 0.4
 		plan.call_strength, plan.ping_call_secs = 0.45, 15

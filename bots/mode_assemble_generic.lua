@@ -7,6 +7,7 @@ do
 	do local ok, m = pcall(require, GetScriptDirectory() .. '/FuncLib/local_tweaks'); if ok then LT = m end end
 	local origD, origT = GetDesire, Think
 	local fTarget, offset, lastCall = nil, nil, nil
+	local commitTo = nil
 	local function hasHuman()
 		for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsBot() then return true end end
 		return false
@@ -26,15 +27,24 @@ do
 		if LT ~= nil then
 			local okc, dc, pc = pcall(LT.ChaseDesire, bot)
 			if okc and dc ~= nil and dc > o and pc ~= nil then fTarget = pc; return dc end
+			-- Commitment (2026-12-05): once a bot starts walking somewhere for the team, it keeps going
+			-- for up to 8 s or until it arrives, instead of flipping back to farm/ward at a cutoff line.
+			local function commit(d, tgt) commitTo = { d = d, target = tgt, untilT = DotaTime() + 8 }; fTarget = tgt; return d end
 			local okb, db, pb = pcall(LT.LaneBuddyDesire, bot)
-			if okb and db ~= nil and db > o and pb ~= nil then fTarget = pb; return db end
+			if okb and db ~= nil and db > o and pb ~= nil then return commit(db, pb) end
 			local ok, d, c = pcall(LT.CallDesire, bot)
 			if ok and c ~= nil then announce(bot, c) end
-			if ok and d ~= nil and d > o and c ~= nil then fTarget = c.where; return d end
+			if ok and d ~= nil and d > o and c ~= nil then return commit(d, c.where) end
 			local okr, dr, pr = pcall(LT.RegroupDesire, bot)
-			if okr and dr ~= nil and dr > o and pr ~= nil then fTarget = pr; return dr end
+			if okr and dr ~= nil and dr > o and pr ~= nil then return commit(dr, pr) end
 			local ok2, d2, tgt = pcall(LT.FollowDesire, bot)
-			if ok2 and d2 ~= nil and d2 > o then fTarget = tgt; return d2 end
+			if ok2 and d2 ~= nil and d2 > o then return commit(d2, tgt) end
+			if commitTo ~= nil and DotaTime() < commitTo.untilT and bot:IsAlive()
+				and bot:GetHealth() > 0.4 * bot:GetMaxHealth() and GetUnitToLocationDistance(bot, commitTo.target) > 700 then
+				fTarget = commitTo.target
+				return math.max(o, commitTo.d * 0.9)
+			end
+			commitTo = nil
 		end
 		fTarget = nil
 		return o

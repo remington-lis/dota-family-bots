@@ -684,15 +684,20 @@ local function fightCare() return num('fight_care', 1) > 0 end
 function T.FightRetreat(bot, desire)
 	if desire == nil or bot == nil or not bot:IsAlive() or not fightCare() then return desire end
 	local odds, need, enemies = T.FightOdds(bot)
-	if enemies == 0 then return desire end
-	if odds < need then
-		local bump = 0.6 + 0.35 * math.min(1, (need - odds) / need)
-		-- laning phase and still healthy: step back from a bad trade, don't leave the lane
-		-- (the laning logic keeps the bot at the edge of xp range); only real danger runs home
-		if DotaTime() < 10 * 60 and bot:GetHealth() > 0.5 * bot:GetMaxHealth() then
-			if #bot:GetNearbyHeroes(700, true, BOT_MODE_NONE) == 0 then return desire end
-			bump = math.min(bump, 0.5)
-		end
+	local now = DotaTime()
+	-- Laning and healthy: the bot script's own lane logic already handles harass. Our bump here
+	-- made bots flip lane <-> retreat over and over at full health (205 flips in one game).
+	if now < 10 * 60 and bot:GetHealth() > 0.6 * bot:GetMaxHealth() then return desire end
+	local held = bot.__ltRetreatHold
+	if enemies == 0 then
+		if held ~= nil and now < held.untilT then return math.max(desire, held.v) end
+		return desire
+	end
+	if odds < need or (held ~= nil and now < held.untilT and odds < need * 1.15) then
+		local bump = (odds < need) and (0.6 + 0.35 * math.min(1, (need - odds) / need)) or held.v
+		if now < 10 * 60 then bump = math.min(bump, 0.5) end
+		-- commit: once backing off, keep backing off for 3 s and until the odds are clearly fine
+		if held == nil or now >= held.untilT or bump > held.v then bot.__ltRetreatHold = { v = bump, untilT = now + 3 } end
 		return math.max(desire, bump)
 	end
 	local hp = bot:GetHealth() / math.max(1, bot:GetMaxHealth())
@@ -1180,12 +1185,23 @@ local function inTheirHalf(bot)
 	return GetUnitToUnitDistance(bot, theirs) < GetUnitToUnitDistance(bot, mine)
 end
 -- 1.0 = fine where it is; lower = it is exposed (alone, their half, enemies missing)
-function T.ExposedFactor(bot)
-	if bot == nil or not bot:IsAlive() or DotaTime() < 12 * 60 or num('stay_with_team', 1) <= 0 then return 1 end
+local function exposedRaw(bot)
 	local miss = enemiesMissing()
 	local alone = nearestAllyDist(bot) > 2500
 	if alone and inTheirHalf(bot) and miss >= 2 then return 0.2 end
 	if alone and miss >= 4 then return 0.5 end
+	return 1
+end
+function T.ExposedFactor(bot)
+	if bot == nil or not bot:IsAlive() or DotaTime() < 12 * 60 or num('stay_with_team', 1) <= 0 then return 1 end
+	-- hold a "you are exposed" reading for 8 s so farm does not switch on/off at the 2500 line
+	local now, h = DotaTime(), bot.__ltExposedHold
+	local v = exposedRaw(bot)
+	if v < 1 then
+		if h == nil or now >= h.untilT or v < h.v then bot.__ltExposedHold = { v = v, untilT = now + 8 } end
+		return v
+	end
+	if h ~= nil and now < h.untilT then return h.v end
 	return 1
 end
 -- Walk back to the team when exposed, or when the enemy is grouped/missing and we are spread out.

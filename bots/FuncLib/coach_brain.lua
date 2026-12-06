@@ -95,7 +95,7 @@ local function smokeCall(t, enemies, alive)
 	local cur = {}
 	for _, e in ipairs(enemies) do cur[e.pid] = e.ago or 99 end
 	S.prev_ago = cur
-	if prev == nil or t < 120 or t - S.smoke_last < 90 then return nil end
+	if prev == nil or t < 300 or t - S.smoke_last < 180 then return nil end
 	local gone = {}
 	for _, e in ipairs(enemies) do
 		if e.a and e.ago ~= nil and e.ago >= 2 and e.ago <= 12 and (prev[e.pid] or 99) <= 2 and e.x then table.insert(gone, e) end
@@ -107,6 +107,13 @@ local function smokeCall(t, enemies, alive)
 	local close = 0
 	for _, e in ipairs(gone) do if dist(e.x, e.y, cx, cy) < 1800 then close = close + 1 end end
 	if close < 3 then return nil end
+	-- Walking out of vision happens at the EDGE of what we can see. Smoke makes heroes vanish
+	-- INSIDE it: require 2+ of them to have been last seen close to one of our heroes.
+	local inside = 0
+	for _, e in ipairs(gone) do
+		for _, a in ipairs(alive) do if dist(e.x, e.y, a.x, a.y) < 700 then inside = inside + 1; break end end
+	end
+	if inside < 2 then return nil end
 	local anchor = {}
 	for _, a in ipairs(alive) do if not a.b then table.insert(anchor, a) end end
 	if #anchor == 0 then anchor = alive end

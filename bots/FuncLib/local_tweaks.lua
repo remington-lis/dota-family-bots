@@ -258,10 +258,10 @@ local function onChat(ev)
 	pcall(function() print('[COACH] {"chat":' .. string.format('%q', ev.string):gsub('\\n', ' ') .. ',"pid":' .. tostring(pid) .. ',"team_only":' .. tostring(ev.team_only == true) .. ',"listener":' .. GetTeam() .. ',"t":' .. math.floor(DotaTime()) .. '}') end)
 	if pid == nil or GetTeamForPlayer(pid) ~= GetTeam() or IsPlayerBot(pid) then return end
 	local now, gt = DotaTime(), GameTime()
-	local lane = text:match('(top)') or text:match('(mid)') or text:match('(bot)') or text:match('(bottom)')
-	if lane == 'bottom' then lane = 'bot' end
+	local function lw(x) return text:match('%f[%a]' .. x .. '%f[%A]') ~= nil end
+	local lane = (lw('top') and 'top') or ((lw('mid') or lw('middle')) and 'mid') or ((lw('bot') or lw('bottom')) and 'bot') or nil
 	local who = heroOfPlayer(pid)
-	if DotaTime() < 150 and lane ~= nil and lane ~= 'bottom' then
+	if DotaTime() < 150 and lane ~= nil then
 		__LT_LANE_CLAIM = __LT_LANE_CLAIM or {}
 		if text:match('we') or text:match('us') then __LT_LANE_CLAIM.all = lane else __LT_LANE_CLAIM[pid] = lane end
 	end
@@ -270,21 +270,29 @@ local function onChat(ev)
 		if loc == nil then return end
 		chatCall = { kind = kind, x = loc.x, y = loc.y, expires = now + secs, time = gt, id = 'h' .. math.floor(gt * 10), say = say }
 	end
-	if text:match('^%s*push') and lane ~= nil then
+	-- Words anywhere in the message count, so normal talk works ("gank mid", "lets go bot",
+	-- "we're pushing top", "group up", "smoke", "careful"). %f frontiers = whole words only.
+	local function w(word) return text:match('%f[%a]' .. word .. '%f[%A]') ~= nil end
+	local function any(list) for _, x in ipairs(list) do if w(x) then return true end end return false end
+	local wordCount = select(2, text:gsub('%S+', ''))
+	if any({ 'push', 'pushing', 'siege', 'hit', 'take' }) and lane ~= nil then
 		chatCall = { kind = 'push', lane = lane, expires = now + 60, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - pushing ' .. lane }
-	elseif text:match('^%s*def') and lane ~= nil then
+	elseif any({ 'def', 'defend', 'defending', 'protect', 'save' }) and lane ~= nil then
 		chatCall = { kind = 'defend', lane = lane, expires = now + 45, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - defending ' .. lane }
-	elseif text:match('^%s*come') or text:match('^%s*group') or text:match('^%s*gather') or text:match('^%s*help') then
-		at('group', 'ok - coming to you', 30)
-	elseif text:match('^%s*back') or text:match('^%s*retreat') or text:match('^%s*fall back') then
+	elseif any({ 'back', 'retreat', 'run', 'fall', 'disengage', 'abort' }) or (wordCount == 1 and w('b')) then
 		cautionUntil = now + 30
 		at('group', 'ok - backing off', 20)
-	elseif text:match('^%s*rosh') then
-		roshUntil = now + 60
-		chatCall = { kind = 'note', expires = now + 1, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - Roshan', noMove = true }
-	elseif text:match('care') or text:match('miss') or text:match('^%s*ss') or text:match('%sss%s*$') then
+	elseif any({ 'care', 'careful', 'miss', 'missing', 'ss', 'mia' }) then
 		cautionUntil = now + 30
 		chatCall = { kind = 'note', expires = now + 1, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - careful', noMove = true }
+	elseif text:match('rosh') then
+		roshUntil = now + 60
+		chatCall = { kind = 'note', expires = now + 1, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - Roshan', noMove = true }
+	elseif lane ~= nil and DotaTime() > 150 and (wordCount <= 2 or any({ 'gank', 'go', 'going', 'lets', 'let', 'come', 'group', 'meet', 'rotate', 'tp', 'head', 'heading', 'move', 'all', 'everyone', 'fight' })) then
+		-- "gank bot", "going top", or just "mid": the team is heading to that lane
+		chatCall = { kind = 'group', lane = lane, expires = now + 40, time = gt, id = 'h' .. math.floor(gt * 10), say = 'ok - heading ' .. lane }
+	elseif any({ 'come', 'group', 'gather', 'help', 'here', 'smoke', 'gank', 'fight', 'regroup', 'follow' }) then
+		at('group', 'ok - coming to you', 30)
 	end
 end
 -- The game keeps only ONE chat callback: whoever installs last wins. The bot script installs

@@ -482,8 +482,20 @@ end
 -- switches when another job is clearly better (game 12: 802 gank<->farm switches without this).
 function T.Sticky(bot, mode, d)
 	if bot == nil or d == nil or d <= 0 or not bot:IsAlive() then return d end
-	if bot:GetActiveMode() ~= mode then return d end
-	local bonus = (mode == BOT_MODE_RETREAT) and 0.05 or 0.1
+	local now, active = DotaTime(), bot:GetActiveMode()
+	-- remember when the bot last switched OUT of each mode
+	if bot.__ltPrevMode ~= active then
+		bot.__ltLeft = bot.__ltLeft or {}
+		if bot.__ltPrevMode ~= nil then bot.__ltLeft[bot.__ltPrevMode] = now end
+		bot.__ltPrevMode = active
+	end
+	if active ~= mode then
+		-- re-entry cool-down: a plan just abandoned needs a strong reason to come back
+		local left = bot.__ltLeft and bot.__ltLeft[mode]
+		if mode ~= BOT_MODE_RETREAT and left ~= nil and now - left < 8 and d < 0.85 then return d * 0.6 end
+		return d
+	end
+	local bonus = (mode == BOT_MODE_RETREAT) and 0.05 or 0.15
 	return math.min(1, d + bonus)
 end
 function T.Caution() return DotaTime() < cautionUntil end
@@ -653,7 +665,7 @@ function T.SiegeRetreat(bot, desire)
 	local now = DotaTime()
 	local bcount = 0
 	for _, b in pairs(GetUnitList(UNIT_LIST_ENEMY_BUILDINGS) or {}) do
-		if b ~= nil and not b:IsNull() and b:IsAlive() and GetUnitToUnitDistance(b, anc) < 4500 and (b:IsTower() or b:IsBarracks()) then bcount = bcount + 1 end
+		if b ~= nil and not b:IsNull() and b:IsAlive() and GetUnitToUnitDistance(b, anc) < 4500 and (b:IsTower() or (b.IsBarracks and b:IsBarracks()) or (not b:IsTower() and b:IsBuilding() and not b:IsFort())) then bcount = bcount + 1 end
 	end
 	local st = bot.__ltSiege
 	if st == nil or now - st.seen > 20 then st = { since = now, lastFall = now, count = bcount } end
@@ -672,7 +684,9 @@ function T.SiegeRetreat(bot, desire)
 end
 function T.RetreatDial(bot, desire)
 	if desire == nil then return desire end
-	do local ok, v = pcall(T.SiegeRetreat, bot, desire); if ok and v ~= nil then desire = v end end
+	do local ok, v = pcall(T.SiegeRetreat, bot, desire)
+		if ok and v ~= nil then desire = v
+		elseif not ok and not T.__siegeErr then T.__siegeErr = true; print('[COACH] {"lt_error":"siege","msg":"' .. string.gsub(tostring(v), '"', "'") .. '"}') end end
 	local a = math.max(-1, math.min(1, num('aggression', 0)))
 	if a ~= 0 and desire > 0 then desire = desire * (1 - 0.35 * a) end
 	local ok, v = pcall(T.FightRetreat, bot, desire)

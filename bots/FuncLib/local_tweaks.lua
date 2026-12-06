@@ -558,8 +558,44 @@ function T.PushDials(bot, lane, desire)
 end
 
 -- Retreat: aggression dial from -1 (cautious) to +1 (brave). 0 = unchanged.
+-- Sieging their base: leave BEFORE the dead enemies come back. Enemy respawns are tracked from
+-- what any player sees (hero alive/dead + level on the scoreboard), not hidden data.
+-- Respawn seconds by level (approximate, patch-specific; check against the game).
+local RESPAWN = { 6, 8, 10, 14, 16, 26, 28, 30, 32, 34, 36, 44, 46, 48, 50, 52, 54, 65, 70, 75, 80, 85, 90, 95, 100, 100, 100, 100, 100, 100 }
+local enemyDeath = {}
+local function enemiesBackWithin(secs)
+	local now, back = DotaTime(), 0
+	for _, pid in ipairs(GetTeamPlayers(GetOpposingTeam())) do
+		if IsHeroAlive(pid) then enemyDeath[pid] = nil; back = back + 1
+		else
+			if enemyDeath[pid] == nil then
+				local lv = 1; pcall(function() lv = GetHeroLevel(pid) or 1 end)
+				enemyDeath[pid] = now + (RESPAWN[math.max(1, math.min(30, lv))] or 60)
+			end
+			if enemyDeath[pid] - now <= secs then back = back + 1 end
+		end
+	end
+	return back
+end
+function T.SiegeRetreat(bot, desire)
+	if bot == nil or not bot:IsAlive() or DotaTime() < 15 * 60 then return desire end
+	if bot.__ltSiegeHold ~= nil and DotaTime() < bot.__ltSiegeHold then return math.max(desire or 0, 0.75) end -- keep leaving
+	local anc = GetAncient(GetOpposingTeam())
+	if anc == nil or GetUnitToUnitDistance(bot, anc) > 4500 then return desire end
+	if anc:GetHealth() < 0.15 * anc:GetMaxHealth() then return desire end -- finishing it: stay
+	local ours = 0
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and m:IsAlive() and GetUnitToUnitDistance(m, bot) < 1800 then ours = ours + 1 end end
+	local theirs = enemiesBackWithin(12)
+	if theirs >= ours then
+		bot.__ltSiegeHold = DotaTime() + 10
+		print('[COACH] {"siege_leave":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","ours":' .. ours .. ',"theirs":' .. theirs .. ',"t":' .. math.floor(DotaTime()) .. '}')
+		return math.max(desire or 0, 0.75)
+	end
+	return desire
+end
 function T.RetreatDial(bot, desire)
 	if desire == nil then return desire end
+	do local ok, v = pcall(T.SiegeRetreat, bot, desire); if ok and v ~= nil then desire = v end end
 	local a = math.max(-1, math.min(1, num('aggression', 0)))
 	if a ~= 0 and desire > 0 then desire = desire * (1 - 0.35 * a) end
 	local ok, v = pcall(T.FightRetreat, bot, desire)
@@ -1205,6 +1241,13 @@ function T.ExposedFactor(bot)
 	return 1
 end
 -- Walk back to the team when exposed, or when the enemy is grouped/missing and we are spread out.
+-- Supports placing wards late: no solo trips into danger (game 10: enemy Grimstroke died alone warding).
+function T.WardGate(bot, desire)
+	if desire == nil or desire <= 0 or bot == nil or DotaTime() < 20 * 60 then return desire end
+	local f = T.ExposedFactor(bot)
+	if nearestAllyDist(bot) > 3000 and enemiesMissing() >= 3 then f = math.min(f, 0.3) end
+	return desire * f
+end
 function T.RegroupDesire(bot)
 	if bot == nil or not bot:IsAlive() or DotaTime() < 12 * 60 or num('stay_with_team', 1) <= 0 then return 0 end
 	if bot:GetHealth() < 0.4 * bot:GetMaxHealth() then return 0 end

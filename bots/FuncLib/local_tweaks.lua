@@ -83,7 +83,7 @@ local function teamHasRealHuman()
 end
 function T.IsStandIn(u)
 	if u == nil or u:IsNull() then return false end
-	if TEST ~= nil and TEST.stand_in_slot ~= nil and u:GetTeam() == GetTeam() and teamHasRealHuman() then
+	if TEST ~= nil and TEST.stand_in_slot ~= nil and u:GetTeam() == GetTeam() and (teamHasRealHuman() or TEST.stand_in_team == u:GetTeam()) then
 		if GetTeamMember(TEST.stand_in_slot) == u then return true end
 	end
 	local list = dial('stand_in', nil)
@@ -408,7 +408,7 @@ function T.WatchDither(bot)
 			local seq = {}
 			for _, e in ipairs(h) do table.insert(seq, tostring(e.m)) end
 			local hp = bot:GetHealth() / math.max(1, bot:GetMaxHealth())
-			print('[COACH] {"dither":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","modes":"' .. table.concat(seq, ',') .. '","t":' .. math.floor(now) .. ',"hp":' .. string.format('%.2f', hp) .. ',"x":' .. math.floor(bot:GetLocation().x) .. ',"y":' .. math.floor(bot:GetLocation().y) .. '}')
+			print('[COACH] {"dither":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","modes":"' .. table.concat(seq, ',') .. '","t":' .. math.floor(now) .. ',"hp":' .. string.format('%.2f', hp) .. ',"x":' .. math.floor(bot:GetLocation().x) .. ',"y":' .. math.floor(bot:GetLocation().y) .. ',"des":"' .. (function() local t = {}; for k, v in pairs(bot.__ltDes or {}) do table.insert(t, tostring(k) .. '=' .. string.format('%.2f', v)) end; return table.concat(t, ' ') end)() .. '"}')
 		end
 	end
 end
@@ -481,6 +481,7 @@ end
 -- Commitment across ALL modes: the mode a bot is already in gets a small bonus, so it only
 -- switches when another job is clearly better (game 12: 802 gank<->farm switches without this).
 function T.Sticky(bot, mode, d)
+	if bot ~= nil and d ~= nil then bot.__ltDes = bot.__ltDes or {}; bot.__ltDes[mode] = d end
 	if bot == nil or d == nil or d <= 0 or not bot:IsAlive() then return d end
 	local now, active = DotaTime(), bot:GetActiveMode()
 	-- remember when the bot last switched OUT of each mode

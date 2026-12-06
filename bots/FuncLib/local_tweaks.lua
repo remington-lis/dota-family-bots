@@ -478,6 +478,14 @@ function T.StandInAct(bot)
 		print('[COACH] {"standin_ping":' .. math.floor(now) .. '}')
 	end
 end
+-- Commitment across ALL modes: the mode a bot is already in gets a small bonus, so it only
+-- switches when another job is clearly better (game 12: 802 gank<->farm switches without this).
+function T.Sticky(bot, mode, d)
+	if bot == nil or d == nil or d <= 0 or not bot:IsAlive() then return d end
+	if bot:GetActiveMode() ~= mode then return d end
+	local bonus = (mode == BOT_MODE_RETREAT) and 0.05 or 0.1
+	return math.min(1, d + bonus)
+end
 function T.Caution() return DotaTime() < cautionUntil end
 
 -- Roshan: on a team with human players, bots only go when the team is actually
@@ -607,8 +615,18 @@ local RESPAWN = { 6, 8, 10, 14, 16, 26, 28, 30, 32, 34, 36, 44, 46, 48, 50, 52, 
 local enemyDeath = {}
 local function enemiesBackWithin(secs)
 	local now, back = DotaTime(), 0
+	local anc = GetAncient(GetOpposingTeam())
 	for _, pid in ipairs(GetTeamPlayers(GetOpposingTeam())) do
-		if IsHeroAlive(pid) then enemyDeath[pid] = nil; back = back + 1
+		if IsHeroAlive(pid) then
+			enemyDeath[pid] = nil
+			-- an enemy counts as a defender if last seen near its base, or unseen for long enough to have walked/teleported back
+			local info = GetHeroLastSeenInfo(pid)
+			local near = true
+			if info ~= nil and info[1] ~= nil and info[1].location ~= nil and anc ~= nil then
+				local d = (info[1].location - anc:GetLocation()):Length2D()
+				near = d < 5000 or (info[1].time_since_seen or 0) > 15
+			end
+			if near then back = back + 1 end
 		else
 			if enemyDeath[pid] == nil then
 				local lv = 1; pcall(function() lv = GetHeroLevel(pid) or 1 end)

@@ -4,3 +4,6 @@ do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=Ge
 
 -- Local (2026-11-27): coach link, stage 1 plumbing test. Sends snapshots only; changes no behavior.
 do local CL=nil;local okr,m=pcall(require,GetScriptDirectory()..'/FuncLib/coach_link');if okr then CL=m end;local orig=GetDesire;function GetDesire()if CL then pcall(CL.Tick,GetBot())end;return orig()end end
+
+-- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_PUSH_TOWER_MID,d);if ok and v~=nil then return v end;return d end end end

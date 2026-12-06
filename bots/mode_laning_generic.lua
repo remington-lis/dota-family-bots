@@ -3,3 +3,6 @@ local a=require(GetScriptDirectory()..'/FuncLib/systems/utils')local b=require(G
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=GetDesire;if orig then function GetDesire()pcall(LT.AutoLane,GetBot());pcall(LT.CounterItems,GetBot());pcall(LT.WardDuty,GetBot());pcall(LT.WatchDither,GetBot());pcall(LT.Snapshot,GetBot());pcall(LT.StandInAct,GetBot());return orig()end end end
 
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local origLH=GetBestLastHitCreep;if origLH then function GetBestLastHitCreep(Q)local ok,d=pcall(LT.DeferLastHit,GetBot());if ok and d then return nil end;return origLH(Q)end end end
+
+-- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_LANING,d);if ok and v~=nil then return v end;return d end end end

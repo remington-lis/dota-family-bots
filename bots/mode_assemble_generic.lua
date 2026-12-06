@@ -58,3 +58,6 @@ do
 		if origT then return origT() end
 	end
 end
+
+-- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_ASSEMBLE,d);if ok and v~=nil then return v end;return d end end end

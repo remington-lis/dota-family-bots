@@ -1,3 +1,6 @@
 local a=require(GetScriptDirectory()..'/FuncLib/systems/push')local b=GetBot()if b.PushLaneDesire==nil then b.PushLaneDesire={0,0,0}end;function GetDesire()if ShouldSkipBotThink(b)then return 0 end;return a.GetPushDesire(b,LANE_BOT)end;function Think()if ShouldSkipBotThink(b)then return end;a.PushThink(b,LANE_BOT)end;if SafeCall then local c=GetDesire;local d=Think;if c then GetDesire=SafeCall(c,0,'PUSH_TOWER_BOT_GetDesire')end;if d then Think=SafeCall(d,nil,'PUSH_TOWER_BOT_Think')end end
 -- Local tweak (2026-11-26): nudge only, see FuncLib/local_tweaks.lua
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=GetDesire;function GetDesire()local d=orig();local ok,v=pcall(LT.LaneBias,GetBot(),LANE_BOT,d,true);if ok and v~=nil then d=v end;ok,v=pcall(LT.AdvantageBias,GetBot(),LANE_BOT,d);if ok and v~=nil then d=v end;ok,v=pcall(LT.PushDials,GetBot(),LANE_BOT,d);if ok and v~=nil then d=v end;return d end end
+
+-- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_PUSH_TOWER_BOT,d);if ok and v~=nil then return v end;return d end end end

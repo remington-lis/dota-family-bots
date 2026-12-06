@@ -121,3 +121,6 @@ end
 
 -- Local tweak (2026-11-30): no rune trips while our base is attacked or teammates fight nearby
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=GetDesire;if orig then function GetDesire()local d=orig();local ok,v=pcall(LT.RuneGate,GetBot(),d);if ok and v~=nil then return v end;return d end end end
+
+-- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_RUNE,d);if ok and v~=nil then return v end;return d end end end

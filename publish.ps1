@@ -7,7 +7,7 @@ $liveBots = 'C:\Program Files (x86)\Steam\steamapps\common\dota 2 beta\game\dota
 $coachSrc = Join-Path (Split-Path -Parent $here) 'coach'
 
 # bots: exactly what is installed here, minus backups and this laptop's live coach file
-robocopy $liveBots (Join-Path $here 'bots') /MIR /XF coach_dials.lua *.bak* *.tmp *.before* /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $liveBots (Join-Path $here 'bots') /MIR /XF coach_dials.lua test_mode.lua *.bak* *.tmp *.before* /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "bots copy failed ($LASTEXITCODE)" }
 
 # coach programs (optional on other computers): code only, no logs or this laptop's settings

@@ -165,7 +165,8 @@ local SAY = nil
 local function callouts(b)
 	if not b:IsAlive() or DotaTime() <= 0 then return end
 	local human = false
-	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then human = true end end
+	local okLT, LT = pcall(require, GetScriptDirectory() .. '/FuncLib/local_tweaks')
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and (not m:IsBot() or (okLT and LT.IsStandIn and LT.IsStandIn(m))) then human = true end end
 	if not human then return end
 	if SAY == nil then
 		SAY = {}

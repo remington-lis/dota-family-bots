@@ -72,8 +72,20 @@ local LANE_BY_NAME = { top = LANE_TOP, mid = LANE_MID, bot = LANE_BOT }
 -- Human stand-ins: a team dial "stand_in" listing hero names (e.g. ["sven"])
 -- makes teammates treat those bots as if they were human players, so the
 -- follow-the-humans behavior can be tested in bot-only games.
+-- Practice games on Claude's laptop: FuncLib/test_mode.lua (never published; the updater removes it)
+-- can name a team slot whose bot plays "human". Shape: return { stand_in_slot = 5 }
+local TEST = nil
+do local ok, m = pcall(require, GetScriptDirectory() .. '/FuncLib/test_mode'); if ok and type(m) == 'table' then TEST = m end end
+T.TestMode = TEST
+local function teamHasRealHuman()
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then return true end end
+	return false
+end
 function T.IsStandIn(u)
 	if u == nil or u:IsNull() then return false end
+	if TEST ~= nil and TEST.stand_in_slot ~= nil and u:GetTeam() == GetTeam() and teamHasRealHuman() then
+		if GetTeamMember(TEST.stand_in_slot) == u then return true end
+	end
 	local list = dial('stand_in', nil)
 	if type(list) ~= 'table' then return false end
 	local name = string.gsub(u:GetUnitName(), 'npc_dota_hero_', '')
@@ -83,6 +95,14 @@ function T.IsStandIn(u)
 	return false
 end
 local function actsHuman(u) return u ~= nil and (not u:IsBot() or T.IsStandIn(u)) end
+T.ActsHuman = actsHuman
+local function pidActsHuman(pid)
+	if pid == nil then return false end
+	if not IsPlayerBot(pid) then return true end
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and m:GetPlayerID() == pid then return T.IsStandIn(m) end end
+	return false
+end
+T.PidActsHuman = pidActsHuman
 
 local GROUP_RADIUS = 2200      -- humans within this of their center count as "together"
 local LANE_MATCH = 3000        -- group center within this of a lane front = "on that lane"
@@ -281,12 +301,12 @@ local function onChat(ev)
 	local pid = ev.player_id
 	local text = string.lower(ev.string)
 	pcall(function() print('[COACH] {"chat":' .. string.format('%q', ev.string):gsub('\\n', ' ') .. ',"pid":' .. tostring(pid) .. ',"team_only":' .. tostring(ev.team_only == true) .. ',"listener":' .. GetTeam() .. ',"t":' .. math.floor(DotaTime()) .. '}') end)
-	if pid == nil or GetTeamForPlayer(pid) ~= GetTeam() or IsPlayerBot(pid) then return end
+	if pid == nil or GetTeamForPlayer(pid) ~= GetTeam() or not pidActsHuman(pid) then return end
 	local now, gt = DotaTime(), GameTime()
 	local function lw(x) return text:match('%f[%a]' .. x .. '%f[%A]') ~= nil end
 	local lane = (lw('top') and 'top') or ((lw('mid') or lw('middle')) and 'mid') or ((lw('bot') or lw('bottom')) and 'bot') or nil
 	local who = heroOfPlayer(pid)
-	if DotaTime() < 150 and lane ~= nil and GetTeamForPlayer(pid) == GetTeam() and not IsPlayerBot(pid) then
+	if DotaTime() < 150 and lane ~= nil and GetTeamForPlayer(pid) == GetTeam() and pidActsHuman(pid) then
 		local target = T.BotNamedIn(text)
 		if target ~= nil then
 			__LT_BOT_ORDER = __LT_BOT_ORDER or {}
@@ -364,7 +384,7 @@ function T.AskLanes(bot)
 	local claims = __LT_LANE_CLAIM or {}
 	if claims.all ~= nil then laneAsked = true; return end
 	for _, pid in ipairs(GetTeamPlayers(GetTeam())) do
-		if not IsPlayerBot(pid) and claims[pid] == nil then
+		if pidActsHuman(pid) and claims[pid] == nil then
 			laneAsked = true
 			pcall(function() bot:ActionImmediate_Chat('Which lanes are you taking? Type top / mid / bot (or "we bot") and we will fill the rest.', false) end)
 			return
@@ -401,7 +421,7 @@ function T.DeferLastHit(bot)
 	if myPos == nil and okR and Role.GetPosition then local ok, p = pcall(Role.GetPosition, bot); if ok then myPos = p end end
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
-		if m ~= nil and not m:IsNull() and m:IsAlive() and not m:IsBot() and GetUnitToUnitDistance(m, bot) < 1300 then
+		if m ~= nil and not m:IsNull() and m:IsAlive() and actsHuman(m) and m ~= bot and GetUnitToUnitDistance(m, bot) < 1300 then
 			if (myPos or 3) >= 4 then return true end
 			local humanIsSupport = false
 			if okR and Role.IsSupport then local ok, v = pcall(Role.IsSupport, m:GetUnitName()); humanIsSupport = ok and v == true end
@@ -436,6 +456,28 @@ function T.Snapshot(bot)
 	end
 	print('[COACH] {"snap":' .. math.floor(DotaTime()) .. ',"team":' .. GetTeam() .. ',"us":"' .. table.concat(parts, ' ') .. '","seen":"' .. table.concat(seen, ' ') .. '"}')
 end
+-- The stand-in "human" (practice games only) acts like one: says its lane before the horn,
+-- and pings where it is fighting, so teammates' human-team logic gets exercised.
+function T.StandInAct(bot)
+	if not T.IsStandIn(bot) then return end
+	local now = DotaTime()
+	if bot.__ltSaidLane == nil and now > -75 and now < -20 then
+		local p = 3
+		do local okR, Role = pcall(require, GetScriptDirectory() .. '/FuncLib/systems/role'); if okR and Role.GetPosition then local ok, v = pcall(Role.GetPosition, bot); if ok and v then p = v end end end
+		local safe = (GetTeam() == TEAM_RADIANT) and 'bot' or 'top'
+		local off = (safe == 'bot') and 'top' or 'bot'
+		local lane = (p == 2) and 'mid' or ((p == 1 or p == 5) and safe or off)
+		bot.__ltSaidLane = lane
+		pcall(function() bot:ActionImmediate_Chat("i'm " .. lane, false) end)
+		print('[COACH] {"standin_lane":"' .. lane .. '","hero":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '"}')
+	end
+	if now > 8 * 60 and now - (bot.__ltPingAt or -1000) > 75 and #bot:GetNearbyHeroes(1200, true, BOT_MODE_NONE) > 0 then
+		bot.__ltPingAt = now
+		local l = bot:GetLocation()
+		pcall(function() bot:ActionImmediate_Ping(l.x, l.y, true) end)
+		print('[COACH] {"standin_ping":' .. math.floor(now) .. '}')
+	end
+end
 function T.Caution() return DotaTime() < cautionUntil end
 
 -- Roshan: on a team with human players, bots only go when the team is actually
@@ -443,7 +485,7 @@ function T.Caution() return DotaTime() < cautionUntil end
 function T.RoshanGate(bot, desire)
 	if desire == nil or desire <= 0 or bot == nil then return desire end
 	local hasHuman = false
-	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then hasHuman = true end end
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and actsHuman(m) then hasHuman = true end end
 	if not hasHuman then return desire end
 	if DotaTime() < roshUntil then return math.min(1, desire * 1.3 + 0.2) end
 	local near = 0
@@ -468,7 +510,7 @@ function T.ActiveCall()
 	local pingSecs = num('ping_call_secs', 40)
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
-		if m ~= nil and not m:IsNull() and not m:IsBot() then
+		if m ~= nil and not m:IsNull() and actsHuman(m) then
 			local ok, p = pcall(m.GetMostRecentPing, m)
 			if ok and p ~= nil and p.time ~= nil and p.time ~= 0 and p.normal_ping and p.location ~= nil
 				and GameTime() - p.time < pingSecs and (best == nil or p.time > best.time) then
@@ -850,9 +892,9 @@ local function planLanes()
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
 		if m ~= nil and not m:IsNull() then
-			local o = m:IsBot() and LANE_NAMES[orders[m:GetUnitName()] or ''] or nil
+			local o = (m:IsBot() and not actsHuman(m)) and LANE_NAMES[orders[m:GetUnitName()] or ''] or nil
 			if o ~= nil then table.insert(ordered, { m, o }); count[o] = count[o] + 1
-			elseif m:IsBot() then table.insert(bots, m) else local ln = humanLane(m); count[ln] = count[ln] + 1 end
+			elseif not actsHuman(m) then table.insert(bots, m) else local ln = humanLane(m); count[ln] = count[ln] + 1 end
 		end
 	end
 	local plan = {}
@@ -895,11 +937,11 @@ local function planLanes()
 end
 
 function T.AutoLane(bot)
-	if bot == nil or bot:IsNull() or not bot:IsBot() or num('auto_lanes', 1) <= 0 then return end
+	if bot == nil or bot:IsNull() or not bot:IsBot() or T.IsStandIn(bot) or num('auto_lanes', 1) <= 0 then return end
 	if DotaTime() > num('auto_lanes_until', 150) then if DotaTime() < 150 then T.ReinstallChat_safe() end return end
 	do -- all-bot team: keep the bot script's own lane plan
 		local human = false
-		for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then human = true end end
+		for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and actsHuman(m) then human = true end end
 		if not human then return end
 	end
 	T.ReinstallChat_safe()
@@ -966,7 +1008,7 @@ function T.LaneBuddyDesire(bot)
 	local buddy, bd = nil, math.huge
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
-		if aliveHero(m) and not m:IsBot() and GetUnitToLocationDistance(m, front) < 2500 then
+		if aliveHero(m) and actsHuman(m) and GetUnitToLocationDistance(m, front) < 2500 then
 			local d = GetUnitToUnitDistance(m, bot)
 			if d < bd then buddy, bd = m, d end
 		end
@@ -986,7 +1028,7 @@ local laneSaid = {}
 function T.AnnounceLane(bot, pos)
 	if bot == nil or DotaTime() < -20 or DotaTime() > 200 then return end
 	local hasHuman = false
-	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then hasHuman = true end end
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and actsHuman(m) then hasHuman = true end end
 	if not hasHuman then return end
 	local name = bot:GetUnitName()
 	local last = laneSaid[name]

@@ -7,6 +7,14 @@
 -- It only uses what this team can see: its own heroes fully, the enemy through
 -- the scoreboard and whatever is in vision. Never gold/xp/stats changes.
 -- ===========================================================================
+local function standIn(m)
+	local ok, v = pcall(function()
+		local LT = require(GetScriptDirectory() .. '/FuncLib/local_tweaks')
+		return type(LT) == 'table' and LT.IsStandIn ~= nil and LT.IsStandIn(m) or false
+	end)
+	return ok and v == true
+end
+
 local Brain = {}
 
 local function safe(f, ...) local ok, v = pcall(f, ...); if ok then return v end return nil end
@@ -58,7 +66,7 @@ local function snapshot()
 		local m = GetTeamMember(i)
 		if m ~= nil and not m:IsNull() then
 			local l = m:GetLocation()
-			local a = { u = m, n = m:GetUnitName(), b = m:IsBot(), a = m:IsAlive(), lv = m:GetLevel(), x = l.x, y = l.y,
+			local a = { u = m, n = m:GetUnitName(), b = m:IsBot() and not standIn(m), a = m:IsAlive(), lv = m:GetLevel(), x = l.x, y = l.y,
 				items = itemsOf(m), ult = ultReady(m), bb = safe(m.HasBuyback, m), nw = safe(m.GetNetWorth, m) or 0 }
 			table.insert(allies, a)
 			if a.a then table.insert(alive, a) end

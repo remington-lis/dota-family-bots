@@ -304,6 +304,51 @@ if not __LT_CHAT_INSTALLED and InstallChatCallback ~= nil then
 		return rawInstall(dispatch)
 	end
 	pcall(rawInstall, dispatch)
+	-- The hero-pick script installs its own chat callback just before the horn, which can cut
+	-- ours off until the game starts (load order varies game to game). Re-take it periodically.
+	local lastReinstall = -1000
+	function T.ReinstallChat()
+		local now = GameTime()
+		if now - lastReinstall < 4 then return end
+		lastReinstall = now
+		pcall(rawInstall, dispatch)
+	end
+end
+function T.ReinstallChat_safe() if T.ReinstallChat ~= nil then pcall(T.ReinstallChat) end end
+-- Pre-horn: if a human has not said their lane yet, one bot asks once.
+local laneAsked = false
+function T.AskLanes(bot)
+	if laneAsked or DotaTime() > -15 or not T.IsReporter(bot) then return end
+	local claims = __LT_LANE_CLAIM or {}
+	if claims.all ~= nil then laneAsked = true; return end
+	for _, pid in ipairs(GetTeamPlayers(GetTeam())) do
+		if not IsPlayerBot(pid) and claims[pid] == nil then
+			laneAsked = true
+			pcall(function() bot:ActionImmediate_Chat('Which lanes are you taking? Type top / mid / bot (or "we bot") and we will fill the rest.', false) end)
+			return
+		end
+	end
+end
+-- Dither watch: a bot switching between modes over and over (walking back and forth) gets
+-- logged with the modes it is flipping between, so the cause shows up in the game log.
+function T.WatchDither(bot)
+	if bot == nil or bot:IsNull() or not bot:IsAlive() then return end
+	local m = bot:GetActiveMode()
+	local now = DotaTime()
+	local h = bot.__ltModeHist
+	if h == nil then h = {}; bot.__ltModeHist = h end
+	if bot.__ltLastMode ~= m then
+		bot.__ltLastMode = m
+		table.insert(h, { t = now, m = m })
+		while #h > 0 and now - h[1].t > 20 do table.remove(h, 1) end
+		if #h >= 8 and now - (bot.__ltDitherLogged or -1000) > 30 then
+			bot.__ltDitherLogged = now
+			local seq = {}
+			for _, e in ipairs(h) do table.insert(seq, tostring(e.m)) end
+			local hp = bot:GetHealth() / math.max(1, bot:GetMaxHealth())
+			print('[COACH] {"dither":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","modes":"' .. table.concat(seq, ',') .. '","t":' .. math.floor(now) .. ',"hp":' .. string.format('%.2f', hp) .. ',"x":' .. math.floor(bot:GetLocation().x) .. ',"y":' .. math.floor(bot:GetLocation().y) .. '}')
+		end
+	end
 end
 function T.Caution() return DotaTime() < cautionUntil end
 
@@ -719,12 +764,14 @@ end
 
 function T.AutoLane(bot)
 	if bot == nil or bot:IsNull() or not bot:IsBot() or num('auto_lanes', 1) <= 0 then return end
-	if DotaTime() > num('auto_lanes_until', 90) then return end
+	if DotaTime() > num('auto_lanes_until', 90) then if DotaTime() < 150 then T.ReinstallChat_safe() end return end
 	do -- all-bot team: keep the bot script's own lane plan
 		local human = false
 		for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then human = true end end
 		if not human then return end
 	end
+	T.ReinstallChat_safe()
+	pcall(T.AskLanes, bot)
 	local name = bot:GetUnitName()
 	if origPos[name] == nil then
 		local okR, Role = pcall(require, GetScriptDirectory() .. '/FuncLib/systems/role')

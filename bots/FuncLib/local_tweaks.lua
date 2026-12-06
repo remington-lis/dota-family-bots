@@ -58,14 +58,23 @@ function T.SkillLevel()
 	return 'hard'
 end
 
+local TEST_DIALS = nil -- set below once test_mode is read: practice-game tuning per team
 local function dial(name, default)
+	if TEST_DIALS ~= nil and TEST_DIALS[name] ~= nil then return TEST_DIALS[name] end
 	local v = liveDial(name)
 	if v ~= nil then return v end
 	local preset = SKILL_PRESETS[T.SkillLevel()]
 	if preset ~= nil and preset[name] ~= nil then return preset[name] end
 	return default
 end
-local function num(name, default) local v = dial(name, default); if type(v) == 'number' then return v end; return default end
+local function num(name, default)
+	local v = dial(name, default); if type(v) ~= 'number' then v = default end
+	if TEST_DIALS ~= nil and type(v) == 'number' then
+		if TEST_DIALS[name .. '_mult'] ~= nil then v = v * TEST_DIALS[name .. '_mult'] end
+		if TEST_DIALS[name .. '_add'] ~= nil then v = v + TEST_DIALS[name .. '_add'] end
+	end
+	return v
+end
 T.Dial, T.Num = dial, num
 local LANE_BY_NAME = { top = LANE_TOP, mid = LANE_MID, bot = LANE_BOT }
 
@@ -76,6 +85,12 @@ local LANE_BY_NAME = { top = LANE_TOP, mid = LANE_MID, bot = LANE_BOT }
 -- can name a team slot whose bot plays "human". Shape: return { stand_in_slot = 5 }
 local TEST = nil
 do local ok, m = pcall(require, GetScriptDirectory() .. '/FuncLib/test_mode'); if ok and type(m) == 'table' then TEST = m end end
+if TEST ~= nil and type(TEST.dials) == 'table' and type(TEST.dials[GetTeam()]) == 'table' then
+	TEST_DIALS = TEST.dials[GetTeam()]
+	local parts = {}
+	for k, v in pairs(TEST_DIALS) do table.insert(parts, k .. '=' .. tostring(v)) end
+	print('[COACH] {"test_dials":' .. GetTeam() .. ',"set":"' .. table.concat(parts, ' ') .. '"}')
+end
 T.TestMode = TEST
 local function teamHasRealHuman()
 	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and not m:IsBot() then return true end end
@@ -95,6 +110,10 @@ function T.IsStandIn(u)
 	return false
 end
 local function actsHuman(u) return u ~= nil and (not u:IsBot() or T.IsStandIn(u)) end
+local function humanTeam()
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and actsHuman(m) then return true end end
+	return false
+end
 T.ActsHuman = actsHuman
 local function pidActsHuman(pid)
 	if pid == nil then return false end
@@ -415,10 +434,19 @@ end
 -- Last hits during laning: a bot leaves creeps to a human it is laning with, unless the bot is
 -- a core laning with a human support. (OHA's own rule only covers bot carry + human pos 5.)
 function T.DeferLastHit(bot)
-	if bot == nil or DotaTime() > 10 * 60 then return false end
+	if bot == nil or DotaTime() > 25 * 60 then return false end
 	local okR, Role = pcall(require, GetScriptDirectory() .. '/FuncLib/systems/role')
 	local myPos = bot.assignedRole
 	if myPos == nil and okR and Role.GetPosition then local ok, p = pcall(Role.GetPosition, bot); if ok then myPos = p end end
+	-- Farm goes to the cores (pro data: top-3 farmers take 91% of last hits, bots 77%; bot cores had
+	-- 78 LH at 20 min vs 194 for pros). A support leaves creeps to a core within 900 (denies still fine).
+	if (myPos or 3) >= 4 then
+		for i = 1, 5 do
+			local m = GetTeamMember(i)
+			if m ~= nil and not m:IsNull() and m ~= bot and m:IsAlive() and rolePos(m) <= 3 and GetUnitToUnitDistance(m, bot) < 900 then return true end
+		end
+	end
+	if DotaTime() > 10 * 60 then return false end
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
 		if m ~= nil and not m:IsNull() and m:IsAlive() and actsHuman(m) and m ~= bot and GetUnitToUnitDistance(m, bot) < 1300 then
@@ -507,7 +535,17 @@ function T.RoshanGate(bot, desire)
 	if desire == nil or desire <= 0 or bot == nil then return desire end
 	local hasHuman = false
 	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and actsHuman(m) then hasHuman = true end end
-	if not hasHuman then return desire end
+	if not hasHuman then
+		-- All-bot team: take Roshan when ahead (pros: 2.1 Roshans/game, first at 25 min, team with more
+		-- Roshans wins 84%; ours: 1.3, first at 33 min). From 18 min, 2+ heroes up or 2+ enemies dead.
+		if DotaTime() >= 18 * 60 then
+			local ours, theirsDead = 0, 0
+			for i = 1, 5 do local m = GetTeamMember(i); if aliveHero(m) then ours = ours + 1 end end
+			for _, pid in ipairs(GetTeamPlayers(GetOpposingTeam())) do if not IsHeroAlive(pid) then theirsDead = theirsDead + 1 end end
+			if theirsDead >= 2 and ours >= 4 then return math.max(desire, 0.75) end
+		end
+		return desire
+	end
 	if DotaTime() < roshUntil then return math.min(1, desire * 1.3 + 0.2) end
 	local near = 0
 	for i = 1, 5 do
@@ -562,7 +600,7 @@ function T.ActiveCall()
 			where = (c.kind == 'defend') and GetLaneFrontLocation(GetTeam(), lane, -600) or GetLaneFrontLocation(GetTeam(), lane, 0)
 		end
 		if where ~= nil then
-			return { where = where, src = 'coach', id = tostring(c.id or 'c'), kind = c.kind, say = c.say, lane = lane or laneNearest(where) }
+			return { where = where, src = 'coach', id = tostring(c.id or 'c'), kind = c.kind, say = c.say, lane = lane or laneNearest(where), all = c.all, play = c.play }
 		end
 	end
 	return nil
@@ -577,7 +615,7 @@ function T.CallDesire(bot)
 	if bot:GetHealth() < 0.4 * bot:GetMaxHealth() then return 0 end
 	local d = GetUnitToLocationDistance(bot, c.where)
 	if d < 900 then return 0, c end
-	if DotaTime() >= 10 * 60 and c.src ~= 'chat' and d > 6000 and rolePos(bot) <= 3 then return 0 end -- cores keep farming
+	if DotaTime() >= 10 * 60 and c.src ~= 'chat' and not c.all and d > 6000 and rolePos(bot) <= 3 then return 0 end -- cores keep farming
 	if DotaTime() < 10 * 60 and c.src ~= 'chat' and c.src ~= 'ping' then return 0 end -- no coach calls during laning
 	if DotaTime() < 10 * 60 then -- laning: only nearby bots leave their lane; the roaming support may go further
 		local okR, Role = pcall(require, GetScriptDirectory() .. '/FuncLib/systems/role')
@@ -611,6 +649,20 @@ T.CallLaneBonus = callLaneBonus
 function T.PushDials(bot, lane, desire)
 	if desire == nil then return desire end
 	desire = desire * num('push', 1.0)
+	if bot ~= nil and bot.__ltSiegeOff ~= nil and DotaTime() < bot.__ltSiegeOff then desire = desire * 0.25 end
+	-- Split jobs (all-bot teams): the carry keeps farming while the rest of the team pushes, unless
+	-- a play calls everyone in or it is the last quarter. Supports/offlaner apply the pressure.
+	if bot ~= nil and not humanTeam() and DotaTime() >= 10 * 60 then
+		local pos = rolePos(bot)
+		local c = nil
+		do local ok, v = pcall(T.ActiveCall); if ok then c = v end end
+		local everyone = (c ~= nil and c.all) or DotaTime() >= 35 * 60
+		if not everyone then
+			if pos == 1 then desire = desire * num('carry_push', 0.55)
+			elseif pos == 2 then desire = desire * 0.85
+			else desire = desire * num('support_push', 1.15) end
+		end
+	end
 	do local ok, f = pcall(T.ExposedFactor, bot); if ok and f ~= nil and f < 1 then desire = desire * math.max(f, 0.3) end end
 	if T.Caution and T.Caution() then desire = desire * 0.5 end
 	local focus = LANE_BY_NAME[dial('focus_lane', nil) or ''] or LANE_BY_NAME[dial('lane', nil) or '']
@@ -652,12 +704,12 @@ local function enemiesBackWithin(secs)
 end
 function T.SiegeRetreat(bot, desire)
 	if bot == nil or not bot:IsAlive() or DotaTime() < 15 * 60 then return desire end
-	if bot.__ltSiegeHold ~= nil and DotaTime() < bot.__ltSiegeHold then return math.max(desire or 0, 0.75) end -- keep leaving
+	if bot.__ltSiegeHold ~= nil and DotaTime() < bot.__ltSiegeHold then return math.max(desire or 0, 0.75) end -- step out from under the tower
 	local anc = GetAncient(GetOpposingTeam())
 	if anc == nil or GetUnitToUnitDistance(bot, anc) > 4500 then return desire end
 	if anc:GetHealth() < 0.15 * anc:GetMaxHealth() then return desire end -- finishing it: stay
 	local ours = 0
-	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and m:IsAlive() and GetUnitToUnitDistance(m, bot) < 1800 then ours = ours + 1 end end
+	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and m:IsAlive() and GetUnitToUnitDistance(m, bot) < 2500 then ours = ours + 1 end end
 	local theirs = enemiesBackWithin(12)
 	-- Pro numbers (256 patch-7.42 games, knowledge/90-pro-patterns.md): sieges at +2 alive or better
 	-- succeed 83-91%; at +1 about 47% unless far ahead; failed sieges last ~22 s, successful ~54 s.
@@ -677,7 +729,21 @@ function T.SiegeRetreat(bot, desire)
 	local finishing = anc:GetHealth() < 0.5 * anc:GetMaxHealth()
 	local stalled = now - st.lastFall > 65
 	if lead <= 0 or (lead == 1 and not finishing) or (stalled and not finishing) then
-		bot.__ltSiegeHold = DotaTime() + 10
+		-- v2: don't run home (retreat mode walks to the fountain and wastes farm time). Step out only if a
+		-- building is shooting distance away, then stop pushing high ground for 40 s so the bot farms
+		-- instead of walking back in and out again (was ~200 in-and-out trips a game).
+		bot.__ltSiegeOff = DotaTime() + 40
+		local near = false
+		for _, b in pairs(GetUnitList(UNIT_LIST_ENEMY_BUILDINGS) or {}) do
+			if b ~= nil and not b:IsNull() and b:IsAlive() and GetUnitToUnitDistance(b, bot) < 1000 then near = true; break end
+		end
+		if not near then
+			if now - (bot.__ltSiegeLog or -1000) < 15 then return desire end
+			bot.__ltSiegeLog = now
+			print('[COACH] {"siege_leave":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","ours":' .. ours .. ',"theirs":' .. theirs .. ',"stalled":' .. tostring(stalled) .. ',"step":false,"t":' .. math.floor(DotaTime()) .. '}')
+			return desire
+		end
+		bot.__ltSiegeHold = DotaTime() + 4
 		print('[COACH] {"siege_leave":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","ours":' .. ours .. ',"theirs":' .. theirs .. ',"stalled":' .. tostring(stalled) .. ',"t":' .. math.floor(DotaTime()) .. '}')
 		return math.max(desire or 0, 0.75)
 	end
@@ -784,6 +850,22 @@ function T.FightOdds(bot, loc)
 	if levelGap() >= 1.5 then need = need + 0.25 end          -- behind: be pickier
 	if friends == 0 and enemies >= 2 then need = need + 0.4 end -- alone vs a group: much pickier
 	if T.Caution and T.Caution() then need = need + 0.2 end      -- a teammate said care / miss / back
+	-- Mid-game restraint (pro data: bots die 101x/game vs 60, kills/min 10-20 min 2.84 vs 1.55, with no
+	-- extra towers): from 10-25 min, before the team has 2 big core items, only take even fights at our
+	-- own tower; otherwise want a clear edge. Plays (pick-off/timing) raise aggression and override this.
+	do
+		local t = DotaTime()
+		if t >= 600 and t < 1500 and not humanTeam() and num('aggression', 0) < 0.55 then
+			local big = 0
+			for i = 1, 5 do
+				local m = GetTeamMember(i)
+				if aliveHero(m) then
+					for s = 0, 5 do local it = m:GetItemInSlot(s); if it ~= nil and GetItemCost(it:GetName()) >= 3500 then big = big + 1 end end
+				end
+			end
+			if big < 2 then need = need + num('midgame_restraint', 0.15) end
+		end
+	end
 	return ours / math.max(0.1, theirs), need, enemies, ours, theirs
 end
 
@@ -809,10 +891,33 @@ end
 local function fightCare() return num('fight_care', 1) > 0 end
 
 -- Retreat: leave fights we are unlikely to win; hold ground in good defensive fights.
+-- Team fight commitment (module state is shared by the whole team): when a clear call is made at a
+-- spot - fight or back off - every bot near that spot sticks with it for a few seconds instead of
+-- each one re-deciding every frame (bots were stepping in and out of fights: attack<->retreat flips).
+T.__fight = nil
+function T.FightCommit(bot, odds, need, enemies)
+	local now = DotaTime()
+	local f = T.__fight
+	if f ~= nil and now < f.untilT and GetUnitToLocationDistance(bot, f.loc) < 2200 then return f.kind end
+	if enemies == nil or enemies == 0 then return nil end
+	local kind = nil
+	if odds >= need * 1.2 then kind = 'engage' elseif odds < need * 0.8 then kind = 'disengage' end
+	if kind ~= nil then
+		T.__fight = { kind = kind, loc = bot:GetLocation(), untilT = now + ((kind == 'engage') and 6 or 5) }
+		print('[COACH] {"fight_call":"' .. kind .. '","odds":' .. string.format('%.2f', odds) .. ',"need":' .. string.format('%.2f', need) .. ',"t":' .. math.floor(now) .. '}')
+	end
+	return kind
+end
 function T.FightRetreat(bot, desire)
 	if desire == nil or bot == nil or not bot:IsAlive() or not fightCare() then return desire end
 	local odds, need, enemies = T.FightOdds(bot)
 	local now = DotaTime()
+	if now >= 10 * 60 then
+		local ok, kind = pcall(T.FightCommit, bot, odds, need, enemies)
+		local hp = bot:GetHealth() / math.max(1, bot:GetMaxHealth())
+		if ok and kind == 'engage' and hp > 0.35 then return math.min(desire, 0.45) end
+		if ok and kind == 'disengage' and enemies > 0 then return math.max(desire, 0.7) end
+	end
 	-- Laning and healthy: the bot script's own lane logic already handles harass. Our bump here
 	-- made bots flip lane <-> retreat over and over at full health (205 flips in one game).
 	if now < 10 * 60 and bot:GetHealth() > 0.6 * bot:GetMaxHealth() then return desire end
@@ -842,6 +947,11 @@ local function oddsScale(bot)
 end
 function T.FightAttack(bot, desire)
 	if desire == nil or desire <= 0 then return desire end
+	local f = T.__fight
+	if f ~= nil and DotaTime() < f.untilT and GetUnitToLocationDistance(bot, f.loc) < 2200 then
+		if f.kind == 'engage' then return desire * math.max(1, oddsScale(bot)) end
+		if f.kind == 'disengage' then return desire * 0.3 end
+	end
 	return desire * oddsScale(bot)
 end
 
@@ -1502,6 +1612,13 @@ function T.AdvantageBias(bot, lane, desire)
 	return math.min(desire + bonus * 0.3, 0.9)
 end
 
+-- Weak-opponent proxy (practice games only): TEST.weak_team skips weak_pct % of that team's spell and
+-- item decisions, like a slow human. Used to measure how hard our bots punish weaker players.
+function T.WeakSkip()
+	if TEST == nil or TEST.weak_team == nil or TEST.weak_team ~= GetTeam() then return false end
+	return RandomInt(1, 100) <= (TEST.weak_pct or 50)
+end
+if TEST ~= nil and TEST.weak_team ~= nil and TEST.weak_team == GetTeam() then print('[COACH] {"weak":' .. GetTeam() .. ',"pct":' .. (TEST.weak_pct or 50) .. '}') end
 -- A/B test (practice games only): when test_mode sets ab_team, every behavior rule
 -- above is switched off for the OTHER team, which then plays as the plain bot pack.
 -- Win rate across many games (sides swapped) tells whether our rules make bots stronger.

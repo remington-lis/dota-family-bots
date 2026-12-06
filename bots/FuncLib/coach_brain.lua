@@ -93,7 +93,9 @@ local function snapshot()
 end
 
 local function base()
-	return { skill = 'unfair', aggression = 0.3, gank = 1.4, press_advantage = 1.6, push = 1.2,
+	-- push 1.0 baseline: test games showed our bots pushing 31% of mid-game time vs 11% for the
+	-- plain bots, and farming 17% vs 36% -> more towers but behind on gold/XP. Pushes come from plays.
+	return { skill = 'unfair', aggression = 0.3, gank = 1.4, press_advantage = 1.6, push = 1.0,
 		defend_outnumbered = 0.4, follow_humans = 1.3 }
 end
 
@@ -221,8 +223,8 @@ function Brain.Plan()
 		plan.call_strength, plan.ping_call_secs = 0.45, 15
 	end
 	if t < 600 then plan.gank, plan.push, plan.aggression = 1.6, 1.0, 0.35
-	elseif t < 1500 then plan.gank, plan.push = 1.3, 1.3
-	else plan.gank, plan.push, plan.farm = 1.0, 1.4, 0.8 end
+	elseif t < 1500 then plan.gank, plan.push = 1.3, 1.0
+	else plan.gank, plan.push, plan.farm = 1.0, 1.1, 0.9 end
 	if human then
 		plan.aggression = math.min(plan.aggression, -0.5)
 		plan.push = math.min(plan.push, 1.0)
@@ -269,7 +271,64 @@ function Brain.Plan()
 		for _, a in ipairs(allies) do mine = mine + a.lv end
 		for _, e in ipairs(enemies) do if e.lv then theirs = theirs + e.lv; n = n + 1 end end
 		if n > 0 and #allies > 0 and mine / #allies - theirs / n >= 1.0 and edge >= 0 then
-			plan.push = math.max(plan.push, 1.7); plan.aggression = math.max(plan.aggression, 0.4); plan.farm = 0.7
+			plan.push = math.max(plan.push, 1.25); plan.aggression = math.max(plan.aggression, 0.4)
+		end
+	end
+	-- ===== PLAYBOOK (all-bot teams; a team with humans keeps following the humans) =====
+	-- Quarters: Q1 laning 0-10 min, Q2 10-20, Q3 20-35, Q4 35+. Each play makes a call that
+	-- the team commits to until it expires or a more urgent play replaces it.
+	if not human and t >= 600 and #alive >= 2 then
+		local q = (t < 1200) and 2 or ((t < 2100) and 3 or 4)
+		local stats = { q = q }
+		-- PICK-OFF: a visible enemy far from its friends, with 2+ of us closer to it than its help.
+		if plan.call == nil and t - (S.hunt_last or -1000) >= 15 then
+			local best, bestScore = nil, 0
+			for _, e in ipairs(enemies) do
+				if e.a and e.x and (e.ago or 99) <= 1 then
+					local help = 99999
+					for _, o in ipairs(enemies) do
+						if o ~= e and o.a and o.x and (o.ago or 99) <= 6 then help = math.min(help, dist(e.x, e.y, o.x, o.y)) end
+					end
+					local near = 0
+					for _, a in ipairs(alive) do if dist(a.x, a.y, e.x, e.y) < math.min(3500, help) then near = near + 1 end end
+					local score = near + (help > 3000 and 1 or 0)
+					if near >= 2 and help > 1800 and score > bestScore then best, bestScore = e, score end
+				end
+			end
+			if best ~= nil then
+				S.hunt_last = t
+				plan.call = { id = 'h' .. t, kind = 'group', x = best.x, y = best.y, expires = t + 12, src = 'coach', play = 'pickoff',
+					say = nil }
+				plan.aggression = math.max(plan.aggression, 0.6)
+			end
+		end
+		-- TIMING PUSH: two or more of our cores just finished big items -> everyone hits a lane now.
+		if plan.call == nil and q >= 2 and t < (S.spike_until or -1000) and edge >= 0 and t - (S.timing_last or -1000) >= 150 then
+			-- hit the lane whose enemy tower sits closest to our base (the most pushed-out one)
+			local lane, bestD = 'mid', 1e9
+			local ourAnc = GetAncient(GetTeam())
+			if ourAnc ~= nil then
+				local ol = ourAnc:GetLocation()
+				for _, b in pairs(GetUnitList(UNIT_LIST_ENEMY_BUILDINGS) or {}) do
+					if b ~= nil and not b:IsNull() and b:IsAlive() and safe(b.IsTower, b) then
+						local l = b:GetLocation(); local d = dist(l.x, l.y, ol.x, ol.y)
+						if d < bestD then bestD, lane = d, laneOf(l.x, l.y) end
+					end
+				end
+			end
+			S.timing_last = t
+			plan.call = { id = 'tp' .. t, kind = 'push', lane = lane, expires = t + 75, src = 'coach', play = 'timing', all = true }
+			plan.push, plan.aggression = math.max(plan.push, 1.7), math.max(plan.aggression, 0.5)
+		end
+		-- Q4: no more solo farming far away - the team moves together and plays for the win.
+		if q == 4 then
+			plan.stay_with_team = math.max(plan.stay_with_team or 0, 1.2)
+			plan.farm = math.min(plan.farm or 1, 0.6)
+			if edge >= 1 then plan.push = math.max(plan.push, 1.6) end
+		end
+		plan.quarter = q
+		if plan.call ~= nil and plan.call.play ~= nil and (S.call == nil or S.call.id ~= plan.call.id) then
+			print('[COACH] {"play":"' .. plan.call.play .. '","q":' .. q .. ',"edge":' .. edge .. ',"t":' .. t .. ',"team":' .. GetTeam() .. '}')
 		end
 	end
 	advice(t, allies, alive, enemies, edge, human, plan)

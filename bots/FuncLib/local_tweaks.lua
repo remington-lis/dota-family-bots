@@ -646,9 +646,26 @@ function T.SiegeRetreat(bot, desire)
 	local ours = 0
 	for i = 1, 5 do local m = GetTeamMember(i); if m ~= nil and not m:IsNull() and m:IsAlive() and GetUnitToUnitDistance(m, bot) < 1800 then ours = ours + 1 end end
 	local theirs = enemiesBackWithin(12)
-	if theirs >= ours then
+	-- Pro numbers (256 patch-7.42 games, knowledge/90-pro-patterns.md): sieges at +2 alive or better
+	-- succeed 83-91%; at +1 about 47% unless far ahead; failed sieges last ~22 s, successful ~54 s.
+	-- So: stay at +2 or better, or +1 while their ancient is under half; and give up after ~65 s
+	-- in their base without a building falling.
+	local now = DotaTime()
+	local bcount = 0
+	for _, b in pairs(GetUnitList(UNIT_LIST_ENEMY_BUILDINGS) or {}) do
+		if b ~= nil and not b:IsNull() and b:IsAlive() and GetUnitToUnitDistance(b, anc) < 4500 and (b:IsTower() or b:IsBarracks()) then bcount = bcount + 1 end
+	end
+	local st = bot.__ltSiege
+	if st == nil or now - st.seen > 20 then st = { since = now, lastFall = now, count = bcount } end
+	if bcount < st.count then st.lastFall = now end
+	st.count, st.seen = bcount, now
+	bot.__ltSiege = st
+	local lead = ours - theirs
+	local finishing = anc:GetHealth() < 0.5 * anc:GetMaxHealth()
+	local stalled = now - st.lastFall > 65
+	if lead <= 0 or (lead == 1 and not finishing) or (stalled and not finishing) then
 		bot.__ltSiegeHold = DotaTime() + 10
-		print('[COACH] {"siege_leave":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","ours":' .. ours .. ',"theirs":' .. theirs .. ',"t":' .. math.floor(DotaTime()) .. '}')
+		print('[COACH] {"siege_leave":"' .. string.gsub(bot:GetUnitName(), 'npc_dota_hero_', '') .. '","ours":' .. ours .. ',"theirs":' .. theirs .. ',"stalled":' .. tostring(stalled) .. ',"t":' .. math.floor(DotaTime()) .. '}')
 		return math.max(desire or 0, 0.75)
 	end
 	return desire

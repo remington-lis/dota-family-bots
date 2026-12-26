@@ -6,6 +6,7 @@ do
 	local origUpdate = UpdateLaneAssignments
 	local Role = require(GetScriptDirectory() .. '/FuncLib/systems/role')
 	local lastRead, positions = -1000, nil
+	local packLane, packSet = {}, {} -- E9: player id -> the pack's own lane; true once we changed it
 	function UpdateLaneAssignments()
 		local lanes = origUpdate()
 		pcall(function()
@@ -29,6 +30,29 @@ do
 				end
 			end
 			if changed and AlignLanesBasedOnRoles then AlignLanesBasedOnRoles(key) end
+		end)
+		-- E9 lanes_fix (2026-12-22): the lane plan the bots keep in the shared role module (local_tweaks T.LaneKeep) becomes the
+		-- engine's lane for each bot. Nothing published (all-bot team, dial 0) = the pack's own lanes.
+		pcall(function()
+			local plan = type(Role.__ltLanes) == 'table' and Role.__ltLanes[GetTeam()] or nil
+			if plan == nil or type(lanes) ~= 'table' then return end
+			local idx, n = {}, 0
+			local pids = GetTeamPlayers(GetTeam())
+			if GetTeam() == TEAM_DIRE then -- the pack lists Dire's humans first (az)
+				for slot, pid in ipairs(pids) do if not IsPlayerBot(pid) then n = n + 1; idx[slot] = n end end
+				for slot, pid in ipairs(pids) do if IsPlayerBot(pid) then n = n + 1; idx[slot] = n end end
+			end
+			for slot, pid in ipairs(pids) do
+				local i = idx[slot] or slot
+				if IsPlayerBot(pid) then
+					if packLane[pid] == nil then packLane[pid] = lanes[i] end
+					local want = plan[pid] or (packSet[pid] and packLane[pid]) or nil
+					if want ~= nil and lanes[i] ~= want then
+						print('[COACH] {"lane_engine_set":"' .. string.gsub(GetSelectedHeroName(pid) or '', 'npc_dota_hero_', '') .. '","slot":' .. i .. ',"from":' .. tostring(lanes[i]) .. ',"to":' .. want .. ',"t":' .. math.floor(DotaTime()) .. ',"team":' .. GetTeam() .. '}')
+						lanes[i] = want; packSet[pid] = true
+					end
+				end
+			end
 		end)
 		return lanes
 	end

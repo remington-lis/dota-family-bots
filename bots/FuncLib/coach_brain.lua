@@ -17,6 +17,12 @@ end
 
 local Brain = {}
 
+-- E21 (2026-12-25): dial item_calm 1 = a new item is a small input, never a reason by itself; 0 = as before.
+local function itemCalm()
+	local ok, v = pcall(function() return require(GetScriptDirectory() .. '/FuncLib/local_tweaks').Num('item_calm', 1) end)
+	return not ok or v ~= 0
+end
+
 local function safe(f, ...) local ok, v = pcall(f, ...); if ok then return v end return nil end
 local function short(n) return (string.gsub(n or '', 'npc_dota_hero_', '')) end
 local function nice(n) return (string.gsub(short(n), '_', ' ')) end
@@ -143,7 +149,9 @@ local function advice(t, allies, alive, enemies, edge, human, plan)
 		if before ~= nil and t >= 600 then
 			for it in pairs(a.items) do
 				if BIG_ITEMS[it] and not before[it] then
-					table.insert(notes, { 3, nice(a.n) .. ' just got ' .. BIG_ITEMS[it] .. ' - good time to fight' })
+					local why = ' - good time to fight'
+					if itemCalm() and not (edge >= 1 and #alive >= 3 and a.a) then why = '' end -- E21: advise the fight only when we are ahead in living heroes
+					table.insert(notes, { 3, nice(a.n) .. ' just got ' .. BIG_ITEMS[it] .. why })
 					S.spike_until = t + 60
 				end
 			end
@@ -151,7 +159,9 @@ local function advice(t, allies, alive, enemies, edge, human, plan)
 		S.items[a.n] = a.items
 	end
 	if t < S.spike_until and not human then
-		plan.push = math.max(plan.push or 1, 1.6); plan.aggression = math.max(plan.aggression or 0, 0.35)
+		if itemCalm() then -- E21: a little on top of what the plan already says, and nothing when we are behind
+			if edge >= 0 then plan.push, plan.aggression = (plan.push or 1) + 0.1, (plan.aggression or 0) + 0.05 end
+		else plan.push = math.max(plan.push or 1, 1.6); plan.aggression = math.max(plan.aggression or 0, 0.35) end
 	end
 	local ultsUp, enemiesAlive = 0, 0
 	for _, a in ipairs(alive) do if a.ult then ultsUp = ultsUp + 1 end end
@@ -211,7 +221,7 @@ local function advice(t, allies, alive, enemies, edge, human, plan)
 end
 
 -- Build the team plan. Called every few seconds by each bot.
-function Brain.Plan()
+function Brain.Plan() if (__LT_LEAN or 0) >= 1 then return nil end -- LEAN test: no coach plan
 	local t, allies, alive, enemies, human = snapshot()
 	local plan = base()
 	local enemiesAlive = 0
@@ -238,7 +248,7 @@ function Brain.Plan()
 			say = 'we are up ' .. edge .. ' heroes - group ' .. lane .. ' and push together' }
 		if not human then plan.push, plan.aggression, plan.focus_lane, plan.focus_strength = 1.7, 0.5, lane, 0.35 end
 	elseif edge <= -2 then
-		plan.push, plan.aggression, plan.gank, plan.focus_lane = 0.7, -0.2, 0.8, nil
+		plan.push, plan.aggression, plan.gank, plan.focus_lane = 0.7, math.min(plan.aggression or 0, -0.2), 0.8, nil -- 12-22: was a flat -0.2, which made human-team bots (-0.5) LESS careful when down two
 	end
 	-- 3+ enemies unseen and we are not ahead: no deep pushes
 	local missing = 0
@@ -303,7 +313,7 @@ function Brain.Plan()
 			end
 		end
 		-- TIMING PUSH: two or more of our cores just finished big items -> everyone hits a lane now.
-		if plan.call == nil and q >= 2 and t < (S.spike_until or -1000) and edge >= 0 and t - (S.timing_last or -1000) >= 150 then
+		if plan.call == nil and q >= 2 and t < (S.spike_until or -1000) and edge >= (itemCalm() and 1 or 0) and t - (S.timing_last or -1000) >= 150 then -- E21: the item alone no longer sends the team; one hero up and a new item does
 			-- hit the lane whose enemy tower sits closest to our base (the most pushed-out one)
 			local lane, bestD = 'mid', 1e9
 			local ourAnc = GetAncient(GetTeam())
@@ -339,6 +349,20 @@ function Brain.Plan()
 	if plan.call ~= nil and S.call ~= nil and S.call.expires > t and plan.call.src == 'coach' and plan.call.kind == 'push'
 		and S.call.kind == 'push' and S.call.lane == plan.call.lane then plan.call = S.call end
 	S.call = plan.call
+	-- log every new call that moves bots (2026-12-22): push calls carry only a lane, so print that lane's front as x, y
+	local c = plan.call
+	if c ~= nil and c.kind ~= 'note' and c.id ~= S.call_logged then
+		S.call_logged = c.id
+		pcall(function()
+			local x, y = c.x, c.y
+			if x == nil and c.lane ~= nil then
+				local l = GetLaneFrontLocation(GetTeam(), ({ top = LANE_TOP, mid = LANE_MID, bot = LANE_BOT })[c.lane], 0)
+				x, y = l.x, l.y
+			end
+			print('[COACH] {"coach_call":"' .. tostring(c.id) .. '","kind":"' .. tostring(c.kind) .. '","play":"' .. tostring(c.play or c.src) .. '","lane":"' .. tostring(c.lane or '') ..
+				'","x":' .. math.floor(x or 0) .. ',"y":' .. math.floor(y or 0) .. ',"edge":' .. edge .. ',"expires":' .. math.floor(c.expires or 0) .. ',"t":' .. t .. ',"team":' .. GetTeam() .. '}')
+		end)
+	end
 	return plan
 end
 

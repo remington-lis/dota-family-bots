@@ -4,3 +4,5 @@ do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=Ge
 
 -- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_DEFEND_TOWER_BOT,d);if ok and v~=nil then return v end;return d end end end
+-- Read the room (2026-12-17): errand/solo trips cut when enemies are near or the bot is far ahead alone; see local_tweaks T.RoomCheck.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.RoomCheck,GetBot(),d,'defend',LANE_BOT);if ok and v~=nil then return v end;return d end end end

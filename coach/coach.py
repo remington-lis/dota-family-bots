@@ -48,6 +48,10 @@ def publish_dials(state):
         m = os.path.getmtime(DIALS_JSON)
         if os.path.exists(inj_path):
             m = max(m, os.path.getmtime(inj_path))
+        for tn in ("radiant", "dire"):  # per-team coach files (12-17): each team's coach writes only its own file
+            tp = os.path.join(HERE, f"dials_{tn}.json")
+            if os.path.exists(tp):
+                m = max(m, os.path.getmtime(tp))
     except OSError:
         return
     if m == state.get("mtime"):
@@ -57,6 +61,21 @@ def publish_dials(state):
         with open(DIALS_JSON, encoding="utf-8") as f:
             raw = f.read()
         data = json.loads(raw)
+        for tn in ("radiant", "dire"):
+            tp = os.path.join(HERE, f"dials_{tn}.json")
+            if not os.path.exists(tp):
+                continue
+            with open(tp, encoding="utf-8") as g:
+                traw = g.read()
+            tdata = json.loads(traw)
+            raw += traw
+            blk = data.setdefault(tn, {})
+            blk.setdefault("team", {}).update(tdata.get("team") or {})
+            heroes = blk.setdefault("heroes", {})
+            for h, hv in (tdata.get("heroes") or {}).items():
+                heroes.setdefault(h, {}).update(hv)
+            if tdata.get("positions"):
+                data.setdefault("positions", {}).setdefault(tn, {}).update(tdata["positions"])
     except Exception as e:
         print(f"--- dials.json not valid yet, keeping version {state.get('version')}: {e}", flush=True)
         return
@@ -121,6 +140,8 @@ def follow_console(state):
         t = d.get("t", 0) or 0
         if "chat" in d:
             print(f"chat    game {t // 60}:{t % 60:02d} | player {d.get('pid')}: {d.get('chat')}", flush=True)
+            continue
+        if "allies" not in d:  # snaps and events are logged above; only the full status report prints here
             continue
         allies = d.get("allies", [])
         alive = sum(1 for a in allies if a.get("a"))

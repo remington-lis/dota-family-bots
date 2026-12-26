@@ -4070,6 +4070,10 @@ end
 do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/alone')(T, { num = num, dist2 = dist2, aliveHero = aliveHero, ourAncient = ourAncient, TEST = TEST }) end)
 	if not ok then print('[COACH] {"lt_error":"alone","msg":"' .. string.gsub(tostring(e), '"', "'") .. '"}') end end
 
+-- ===================== THE CARRY FARMS ALONE UNTIL HE IS STRONG (E27, 2026-12-26): all of it in FuncLib/solo.lua =====================
+do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/solo')(T, { num = num, dist2 = dist2, aliveHero = aliveHero, ourAncient = ourAncient, rolePos = rolePos, humanTeam = humanTeam }) end)
+	if not ok then print('[COACH] {"lt_error":"solo","msg":"' .. string.gsub(tostring(e), '"', "'") .. '"}') end end
+
 -- ===================== WHO STEERS (2026-12-22): one log line per mode change, logging only =====================
 -- [COACH] {"mode_change":hero,"from","to","des","by","by_age","skipped","t","team"}: des = the winning desire; by = our rule that
 -- last changed the desire of the winning mode and by_age = seconds since it did (over ~1 s: it was not acting any more).

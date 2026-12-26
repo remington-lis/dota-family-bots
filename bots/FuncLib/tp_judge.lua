@@ -6,6 +6,7 @@
 --   tp_home    at his own fountain while the base is attacked: no teleport out of the base.
 --   tp_purpose from 10:00: never alone onto a building with two or more enemies.
 --   tp_team    healthy, two or more friends beside him with enemies near them: no teleport away to a quiet place.
+--   tp_walk    leaving a quiet base from 10:00: a scroll that saves less than tp_walk_dist (5000) of walking is kept, he walks. Not when a friend or a building needs him where he would land (E26, process/e26-walk-or-teleport.md).
 -- Only fair knowledge: places the team saw in the last 5 s, levels on the scoreboard, items and casts of enemies while they are in view.
 -- Numbers and evidence: process/e20-changes.md, process/e20-options.md. Log, at most every 10 s per bot and reason: {"tp_no":hero,"why":...}; {"tp_clear":hero,...} when the wish comes back.
 local J = {}
@@ -180,6 +181,34 @@ function J.Fountain() if GetTeam() == TEAM_RADIANT then return Vector(-7174, -66
 
 local PUSH = { [BOT_MODE_PUSH_TOWER_TOP] = true, [BOT_MODE_PUSH_TOWER_MID] = true, [BOT_MODE_PUSH_TOWER_BOT] = true }
 
+local function boots(bot) for slot = 0, 8 do local it = bot:GetItemInSlot(slot) if it ~= nil and string.find(it:GetName(), 'travel_boots', 1, true) then return true end end return false end
+
+-- Does somebody need him where he lands? A friend hit by a hero there in the last 3 s, or an enemy seen near an own building there.
+local function needed(bot, at, F)
+	for i = 1, 5 do
+		local m = GetTeamMember(i)
+		if m ~= nil and not m:IsNull() and m ~= bot and m:IsAlive() and d2(m:GetLocation(), at) < 2500 and m:WasRecentlyDamagedByAnyHero(3) then return true end
+	end
+	local B = {}
+	for _, i in ipairs(TOWERS) do local t = GetTower(GetTeam(), i) if t ~= nil and not t:IsNull() and t:IsAlive() and d2(t:GetLocation(), at) < 2500 then B[#B + 1] = t:GetLocation() end end
+	for _, u in pairs(GetUnitList(UNIT_LIST_ALLIED_BUILDINGS) or {}) do if u ~= nil and not u:IsNull() and u:IsAlive() and d2(u:GetLocation(), at) < 2500 then B[#B + 1] = u:GetLocation() end end
+	for _, f in ipairs(F) do for _, b in ipairs(B) do if d2(f.p, b) < 1500 then return true end end end
+	return false
+end
+
+-- How much walking the scroll saves, if that is too little to spend it on; else nil.
+function J.Short(bot, loc, src, at, F)
+	if num('tp_walk', 1) <= 0 or src ~= 'scroll' and src ~= 'assemble' or DotaTime() < 600 then return nil end
+	local me = bot:GetLocation()
+	if d2(me, J.Fountain()) >= 4000 or d2(at, J.Fountain()) <= d2(me, J.Fountain()) then return nil end -- near home and on the way out only: a trip home, or out of a corner to the ancient, is never refused here
+	local saved = d2(me, loc) - d2(at, loc)
+	if saved >= num('tp_walk_dist', 5000) or boots(bot) then return nil end
+	local anc = GetAncient(GetTeam())
+	if anc ~= nil and not anc:IsNull() then for _, f in ipairs(F) do if d2(f.p, anc:GetLocation()) < 4500 then return nil end end end
+	if needed(bot, at, F) then return nil end
+	return saved
+end
+
 -- nil = go; else the reason, and a number for the log
 function J.Refuse(bot, loc, src)
 	if loc == nil or loc.x == nil then return nil end
@@ -234,6 +263,8 @@ function J.Refuse(bot, loc, src)
 		end
 		if n >= 1 and n <= #beside + 1 then return 'leaves_team', n end
 	end
+	local short = J.Short(bot, loc, src, at, F)
+	if short ~= nil then return 'short_hop', short end
 	return nil
 end
 

@@ -4074,6 +4074,10 @@ do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/alon
 do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/solo')(T, { num = num, dist2 = dist2, aliveHero = aliveHero, ourAncient = ourAncient, rolePos = rolePos, humanTeam = humanTeam }) end)
 	if not ok then print('[COACH] {"lt_error":"solo","msg":"' .. string.gsub(tostring(e), '"', "'") .. '"}') end end
 
+-- ===================== ELBOW ROOM (E28, 2026-12-26): all of it in FuncLib/space.lua =====================
+do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/space')(T, { num = num, dist2 = dist2, aliveHero = aliveHero }) end)
+	if not ok then print('[COACH] {"lt_error":"space","msg":"' .. string.gsub(tostring(e), '"', "'") .. '"}') end end
+
 -- ===================== WHO STEERS (2026-12-22): one log line per mode change, logging only =====================
 -- [COACH] {"mode_change":hero,"from","to","des","by","by_age","skipped","t","team"}: des = the winning desire; by = our rule that
 -- last changed the desire of the winning mode and by_age = seconds since it did (over ~1 s: it was not acting any more).

@@ -980,43 +980,52 @@ local function levelGap()
 	return theirs / m - ours / n   -- > 0 means we are behind
 end
 
+-- E29: what the last question counted, for the recorder (FuncLib/recorder.lua). Written here, never read by a rule.
+local FO = { on = false, ne = 0, no = 0, eu = {}, ep = {}, ou = {}, op = {}, x = 1, bar = '' }
 -- Returns odds (ours / theirs), the bar to clear, and visible enemies counted.
 function T.FightOdds(bot, loc)
+	if FO.on then FO.bot, FO.here, FO.at, FO.ne, FO.no, FO.un, FO.x, FO.bar = nil, loc == nil, DotaTime(), 0, 0, 0, 1, 'base' end
 	loc = loc or bot:GetLocation()
 	local theirs, enemies = 0, 0
 	for _, e in pairs(GetUnitList(UNIT_LIST_ENEMY_HEROES)) do
 		if aliveHero(e) and not e:IsIllusion() and GetUnitToLocationDistance(e, loc) < 1600 then
-			theirs = theirs + power(e); enemies = enemies + 1
+			local p = power(e)
+			theirs = theirs + p; enemies = enemies + 1
+			if FO.on then FO.ne = enemies; FO.eu[enemies], FO.ep[enemies] = e, p end
 		end
 	end
 	local visible = enemies
 	if num('expect_unseen', 0) > 0 then -- E5: add the enemies we lost sight of but should expect here
 		local ok, _, _, n, p = pcall(T.EnemiesExpected, bot, loc, 1600)
-		if ok and n ~= nil then enemies = enemies + n; theirs = theirs + p end
+		if ok and n ~= nil then enemies = enemies + n; theirs = theirs + p; if FO.on then FO.un, FO.up = n, p end end
 	end
 	if enemies == 0 then return 99, 1, 0 end
 	local ours, friends = 0, 0
 	for i = 1, 5 do
 		local m = GetTeamMember(i)
 		if aliveHero(m) and GetUnitToLocationDistance(m, loc) < 1300 then
-			ours = ours + power(m); if m ~= bot then friends = friends + 1 end
+			local p = power(m)
+			ours = ours + p; if m ~= bot then friends = friends + 1 end
+			if FO.on then FO.no = FO.no + 1; FO.ou[FO.no], FO.op[FO.no] = m, p end
 		end
 	end
 	-- defender's advantage: our tower, and more on our high ground
 	local anc = ourAncient()
 	if anc ~= nil and GetUnitToLocationDistance(anc, loc) < 3600 then
 		ours = ours * 1.5
+		if FO.on then FO.x = 1.5 end
 	else
 		for _, t in pairs(GetUnitList(UNIT_LIST_ALLIED_BUILDINGS)) do
 			if t ~= nil and not t:IsNull() and t:IsAlive() and t:IsTower() and GetUnitToLocationDistance(t, loc) < 900 then
-				ours = ours * 1.25; break
+				ours = ours * 1.25; if FO.on then FO.x = 1.25 end
+				break
 			end
 		end
 	end
 	local need = num('fight_need', 1.0)
-	if levelGap() >= 1.5 then need = need + 0.25 end          -- behind: be pickier
-	if friends == 0 and enemies >= 2 then need = need + 0.4 end -- alone vs a group: much pickier
-	if T.Caution and T.Caution() then need = need + 0.2 end      -- a teammate said care / miss / back
+	if levelGap() >= 1.5 then need = need + 0.25 ; if FO.on then FO.bar = FO.bar .. ' behind' end end          -- behind: be pickier
+	if friends == 0 and enemies >= 2 then need = need + 0.4 ; if FO.on then FO.bar = FO.bar .. ' alone' end end -- alone vs a group: much pickier
+	if T.Caution and T.Caution() then need = need + 0.2 ; if FO.on then FO.bar = FO.bar .. ' care' end end      -- a teammate said care / miss / back
 	-- Mid-game restraint (pro data: bots die 101x/game vs 60, kills/min 10-20 min 2.84 vs 1.55, with no
 	-- extra towers): from 10-25 min, before the team has 2 big core items, only take even fights at our
 	-- own tower; otherwise want a clear edge. Plays (pick-off/timing) raise aggression and override this.
@@ -1030,10 +1039,11 @@ function T.FightOdds(bot, loc)
 					for s = 0, 5 do local it = m:GetItemInSlot(s); if it ~= nil and GetItemCost(it:GetName()) >= 3500 then big = big + 1 end end
 				end
 			end
-			if big < 2 then need = need + num('midgame_restraint', 0.15) end
+			if big < 2 then need = need + num('midgame_restraint', 0.15); if FO.on then FO.bar = FO.bar .. ' few_items' end end
 		end
 	end
 	if visible == 0 and ours >= need * math.max(0.1, theirs) then return 99, 1, 0 end -- E5: only expected enemies and we would win: same as nobody here (no 'engage' call)
+	if FO.on then FO.bot, FO.odds, FO.need = bot, ours / math.max(0.1, theirs), need end
 	return ours / math.max(0.1, theirs), need, enemies, ours, theirs, visible
 end
 
@@ -2437,6 +2447,7 @@ function T.RoomCheck(bot, d, kind, dest)
 		end
 	end
 	if why == nil then return d end
+	if T.RecWhy ~= nil then T.RecWhy(why) end
 	local now = DotaTime()
 	if now - (bot.__ltRoomLog or -1000) >= 15 then
 		bot.__ltRoomLog = now
@@ -2765,7 +2776,7 @@ do
 	T.RoomCheck = function(bot, d, kind, dest)
 		local v = baseRoom(bot, d, kind, dest)
 		if v == nil or v <= 0.05 then return v end
-		if backingOff(bot) then return 0.05 end
+		if backingOff(bot) then if T.RecWhy ~= nil then T.RecWhy('lost_fight') end return 0.05 end
 		if kind == 'fight' or kind == 'push' or kind == 'defend' then
 			local loc = nil
 			if kind == 'fight' then -- team roam: its target if it has one, else assume it heads for the fight
@@ -2779,7 +2790,7 @@ do
 			elseif dest ~= nil and type(dest) ~= 'string' then
 				loc = dest
 			end
-			if loc ~= nil and holding(bot, loc, kind) then return math.min(v, 0.05) end
+			if loc ~= nil and holding(bot, loc, kind) then if T.RecWhy ~= nil then T.RecWhy('lost_fight_there') end return math.min(v, 0.05) end
 		end
 		return v
 	end
@@ -3133,7 +3144,7 @@ do
 	T.RoomCheck = function(bot, d, kind, dest)
 		local v = baseRoom5(bot, d, kind, dest)
 		if v == nil or v <= 0.05 or bot == nil then return v end
-		if bot.__ltZoneX ~= nil or (kind == 'push' and bot.__ltZoneOff ~= nil and DotaTime() < bot.__ltZoneOff) then return 0.05 end
+		if bot.__ltZoneX ~= nil or (kind == 'push' and bot.__ltZoneOff ~= nil and DotaTime() < bot.__ltZoneOff) then if T.RecWhy ~= nil then T.RecWhy('tower_zone') end return 0.05 end
 		return v
 	end
 end
@@ -4144,5 +4155,9 @@ do
 		end
 	end
 end
+
+-- ===================== THE DECISION RECORDER (E29, 2026-12-26): log lines only, all of it in FuncLib/recorder.lua. Must stay last. =====================
+do local ok, e = pcall(function() require(GetScriptDirectory() .. '/FuncLib/recorder')(T, { num = num, dist2 = dist2, aliveHero = aliveHero, FO = FO }) end)
+	if not ok then print('[COACH] {"lt_error":"recorder","part":"load","msg":"' .. string.gsub(tostring(e), '"', "'") .. '"}') end end
 
 return T

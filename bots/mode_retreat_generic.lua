@@ -3,4 +3,6 @@ local a={}local b=require(GetScriptDirectory()..'/FuncLib/func_utils')local c=Ge
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local orig=GetDesire;if orig then function GetDesire()local d=orig();local ok,v=pcall(LT.RetreatDial,GetBot(),d);if ok and v~=nil then return v end;return d end end end
 -- Commitment bonus (2026-12-06): see local_tweaks T.Sticky.
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.Sticky,GetBot(),BOT_MODE_RETREAT,d);if ok and v~=nil then return v end;return d end end end
+-- E29 (2026-12-26): the recorder notes this file's answer (FuncLib/recorder.lua). Must stay the last wrapper of GetDesire. Changes nothing.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local k,a=pcall(LT.RecOpen);local d=o();if k and a then pcall(LT.RecClose,GetBot(),BOT_MODE_RETREAT,d)end;return d end end end
 return a

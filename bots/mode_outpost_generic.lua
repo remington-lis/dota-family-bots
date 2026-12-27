@@ -3,3 +3,5 @@ local a=require(GetScriptDirectory()..'/FuncLib/func_utils')local b=require(GetS
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.BackCut,GetBot(),d);if ok and v~=nil then return v end;return d end end end
 -- E23 (2026-12-25): only remembers this file's wish, so that "stay at the wave" (mode_laning_generic.lua) never outbids it. Changes nothing.
 do local o=GetDesire;if o then function GetDesire()local d=o();local b=GetBot();if b~=nil then b.__ltOutpost=d end;return d end end end
+-- E29 (2026-12-26): the recorder notes this file's answer (FuncLib/recorder.lua). Must stay the last wrapper of GetDesire. Changes nothing.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local k,a=pcall(LT.RecOpen);local d=o();if k and a then pcall(LT.RecClose,GetBot(),BOT_MODE_OUTPOST or 'outpost',d)end;return d end end end

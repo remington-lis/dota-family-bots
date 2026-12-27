@@ -95,3 +95,5 @@ do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDe
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local d=o();local ok,v=pcall(LT.RoomCheck,GetBot(),d,'rune',nil);if ok and v~=nil then return v end;return d end end end
 -- The shrine walk: tells the log when the checks above cut its wish (E16); changes nothing.
 do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o and LT.WisdomFinal then function GetDesire()local d=o();pcall(LT.WisdomFinal,GetBot(),d);return d end end end
+-- E29 (2026-12-26): the recorder notes this file's answer (FuncLib/recorder.lua). Must stay the last wrapper of GetDesire. Changes nothing.
+do local LT=require(GetScriptDirectory()..'/FuncLib/local_tweaks');local o=GetDesire;if o then function GetDesire()local k,a=pcall(LT.RecOpen);local d=o();if k and a then pcall(LT.RecClose,GetBot(),BOT_MODE_RUNE,d)end;return d end end end
